@@ -1,16 +1,14 @@
 <!--
 Purpose: Front page of the passage-planner repo: what it does, how to run the CLI and the web GUI, where the detail lives.
-Version: v3 (2026-10-07) - v3: polar read dead since the 10-06 Ship's Automation cut-over (PROVISIONAL fallback), 561 tests, backend in the test gate, the Colin/your-pi-hostname section replaced by the Ship's Automation boundary. v2 (2026-09-21) - web GUI, /routing proxy, Research with Claude; v1 was the 2026-09-10 CLI-only page.
+Version: v4 (2026-11-23) - v4: 767 tests, wx-dashboard, tidal currents, reef polygons, ProtectedSeas, AIS destination push, CoastChecker fix, What's New section. v3 (2026-10-07): polar PROVISIONAL fallback, 561 tests. v2 (2026-09-21): web GUI, /routing proxy, Research with Claude. v1 (2026-09-10): CLI-only page.
 Invocation: n/a (reference doc)
-Scope: PRODUCTION - documentation for the passage-planning subsystem (D:/boat/routing/).
+Scope: PRODUCTION - documentation for the passage-planning subsystem.
 Architecture: Entry-level doc only. Current state and open items: CHECKPOINT.md. How things work: wiki/Home.md. Do not let this page grow into either.
 -->
 
 # passage-planner
 
-[![CI](https://github.com/hutchel/passage-planner/actions/workflows/ci.yml/badge.svg)](https://github.com/hutchel/passage-planner/actions/workflows/ci.yml)
-
-Route & arrival planning for the Your Boat Model *Your Vessel*. Manual-mode analysis
+Route & arrival planning for a bluewater cruising vessel. Manual-mode analysis
 engine: weather routing, polar/fuel evaluation, customs/immigration arrival dossiers,
 port logistics — output as a scannable Markdown briefing.
 
@@ -21,11 +19,36 @@ system is built. This page is the short version.
 Cruising 2026–onward: NOLA → Pensacola → Tampa/St Pete shakedown (~Oct 2026),
 then Florida → the Bahamas → down the island chain → Panama and the western Caribbean.
 
-## Status — 2026-10-07
+## Status — 2026-11-23
 
-`ruff` + `mypy --strict` + `pytest` all green (561 tests). CI runs the same gate on
-every push and pull request (see the badge above). Two ways in: the CLI below, or the
-web form (next section), which calls the same generation code.
+`ruff` + `mypy --strict` + `pytest` all green (767 tests). Two ways in: the CLI below,
+or the web form (next section), which calls the same generation code.
+
+## What's New
+
+### November 2026
+
+- **Tidal current predictions** — NOAA CO-OPS tidal current data for Gulf coast inlets, integrated into passage timing.
+- **Reef polygon obstacle layers** — UNEP-WCMC/TNC coral reef data (CC BY 4.0) wired into Caribbean obstacle screening.
+- **ProtectedSeas restricted areas (Phase 1)** — ProtectedSeas Navigator data layer for marine protected areas and restricted zones along the corridor.
+- **Weather dashboard** — interactive 5-day synoptic weather charts with isobar contours, H/L pressure centers, wind barbs, and frontal analysis (GFS-driven).
+- **Corridor solver + obstacle pipeline** — restricted-area and obstacle corridor checks against the route, with briefing section 5e output.
+- **CoastChecker fix** — silently dead `is_land`/`is_water` check (OSM land polygons) repaired.
+- **AIS destination + people-aboard push** — form field for AIS voyage data destination; crew count forwarded to the automation engine for the vessel's AIS transponder.
+- **NGA MSI maintenance handling** — graceful fallback when the NGA Maritime Safety Information portal is under maintenance.
+- **Float plan AES-encrypted template** — locate the USPS float plan template via Papers of Record config; support AES-encrypted templates.
+- **Shore logistics research** — headless Claude Code researches per-port shore logistics (fuel, groceries, laundry, customs) and fills the template for review.
+- **767 tests** — up from 561 in October; `ruff` + `mypy --strict` CI gate on every push.
+
+### October 2026
+
+- **Chart data pipeline (Phase 1)** — local chart store for offline obstacle and depth queries; NOAA ENC sync, GEBCO bathymetry download.
+- **Synoptic chart rendering** — GFS isobars, wind barbs, H/L centers, frontal boundaries on hemisphere-scale charts with OSM coastline fill.
+- **ActiveCaptain community data** — tile-based marina, fuel, bridge, and hazard POI data wired into briefing sections 5 and 7.
+- **Route-plan push to automation engine** — after briefing generation, push the route plan to the automation engine for departure-readiness integration.
+- **D/F/Q/R decision registers** — structured decision, finding, question, and requirement registers added to the project.
+
+---
 
 Give it a GPX route and a departure time; it fetches weather along the corridor at
 future waypoint times, times the passage against a polar + the engine, and writes a
@@ -46,11 +69,10 @@ Departure/Arrival SOP:
 
 All briefing times render **local to the position they describe** (offline lat/lon →
 IANA zone), so a passage that crosses a timezone line reads correctly on both sides.
-**Polar: currently the PROVISIONAL fallback.** The config still points at the derived
-polar in The InfluxDB (`192.168.1.21:8086`), which did not carry over when our own
-Ship's Automation replaced his stack on 2026-10-06, so every briefing warns and uses the
-hand-built `config/baseline.pol`; briefing §2 says which polar was used. Re-pointing to
-Ship's Automation (and deciding who owns the polar) is CHECKPOINT Open 1.
+**Polar: currently the PROVISIONAL fallback.** The empirical polar is not yet derived
+from logged sail data, so every briefing warns and uses the hand-built
+`config/baseline.pol`; briefing §2 says which polar was used. Once enough sail time is
+logged in the automation engine's history database, a derived polar will replace it.
 
 `brief --float-plan` auto-fills the vessel's real USPS Float Plan PDF (346-field
 AcroForm) from the same passage data — the whole itinerary block, fuel/water
@@ -75,10 +97,10 @@ A form that collects the same inputs as `brief` and runs the same code in-proces
 route GPX, departure, speed, destination country, crew (checkboxes from the
 `config/crew.toml` roster plus one-off guests), watch length, an optional USPS float plan,
 an Advanced section (the skip switches, `--compare` and the override files) and a
-shore-logistics section. It is served behind the mx-inv app: launch
-`D:/boat/hylas-mx-inv/run-live.bat` and open `http://localhost:8000/routing` (the routing backend
-itself listens only on `127.0.0.1:8100`, with `--reload`, so backend edits go live without
-a manual restart; frontend edits need the launcher's build step or `npm run build`).
+shore-logistics section. It is served behind the vessel-ops app at
+`http://localhost:8000/routing` (the routing backend itself listens only on
+`127.0.0.1:8100`, with `--reload`, so backend edits go live without a manual restart;
+frontend edits need the launcher's build step or `npm run build`).
 
 The shore-logistics section has a **Research with Claude** button that researches each
 listed port on the web (headless Claude Code, on your own subscription; asks before
@@ -94,10 +116,9 @@ passage-planner depths-template ROUTE.gpx        # waypoint_depths.toml skeleton
 passage-planner ciq-template --to "usa,bahamas"  # arrival-dossier skeleton
 passage-planner logistics-template --ports "West End,George Town"   # per-port shore-logistics skeleton
 passage-planner papers --trip international       # document-readiness check
-passage-planner influx ping|position|measurements
 ```
 
-Run these from `D:/boat/routing/` with the project venv (`.venv\Scripts\python.exe -m
+Run these from the repo root with the project venv (`.venv\Scripts\python.exe -m
 passage_planner.cli ...` if the `passage-planner` script is not on PATH). `--help` on any
 subcommand lists every option.
 
@@ -115,20 +136,18 @@ python -m venv .venv
 browser. The frontend (`frontend/`, Vite + React) builds with `npm run build`; it has no test
 runner, its pure helpers are checked with `node checks/logisticsSections.check.ts`.
 
-## How this relates to Ship's Automation (the boat's own data)
+## How this relates to the automation engine
 
-Since 2026-10-06 the boat's data lives in our own **Ship's Automation** on the Pi
-`boat-automation` (192.168.1.21): SignalK on :3000 and a history read API on :8090.
-the previous automation partner's original stack (and its InfluxDB `boat` bucket) is retired. This repo is
-entirely the skipper's, runs on the mx-inv host, and today reads **no** live boat data - it
-fetches route-corridor forecasts at future waypoint times itself. Re-pointing the
-polar and the step 7 SOG / STW calibration at the history API is open (CHECKPOINT
-Open 1; the boundary is documented in `wiki/Data-Flows-and-Interfaces.md`).
+The passage planner runs independently — it fetches route-corridor forecasts at future
+waypoint times and does not read live instrument data. The companion
+[automation-engine](https://github.com/shipboard-sa/automation-engine) provides SignalK
+and a history read API on the vessel's LAN; re-pointing the polar and SOG/STW
+calibration at that history API is planned (see `wiki/Data-Flows-and-Interfaces.md`).
 
 The instrument suite on N2K (Airmar DST810 depth / STW / water temp, Garmin masthead
 wind via a GND 10, MSC 10 sat-compass, Reactor 40 autopilot, A-100 AIS) meets the
-preconditions for an empirical polar once enough sail time is logged; for the Oct
-delivery, `baseline.pol` governs.
+preconditions for an empirical polar once enough sail time is logged; until then,
+`baseline.pol` governs.
 
 ## Vessel planning figures
 
