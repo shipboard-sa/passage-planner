@@ -34,7 +34,7 @@ sources remain as fallback when the local store is not installed.
 | **NOAA ENC** | [NOAA](https://charts.noaa.gov/ENCs/ENCs.shtml) | S-57 (.000 cells) | US waters, PR, USVI | ~120 MB (1,173 cells) | Public domain |
 | **GEBCO 2024** | [GEBCO](https://www.gebco.net/) | netCDF grid | Global, ~450 m resolution | ~4 GB | Public, attribution |
 | **OSM water polygons** | [osmdata.openstreetmap.de](https://osmdata.openstreetmap.de/) | Shapefile (WGS84 split) | Global coastline | ~870 MB | ODbL |
-| **UNEP-WCMC reef** | UNEP-WCMC/WorldFish/WRI/TNC | GeoPackage (clipped) | Caribbean cruising box | ~1-5 MB | UNEP-WCMC General (non-commercial, attribution) |
+| **UNEP-WCMC reef** | UNEP-WCMC/WorldFish/WRI/TNC | GeoPackage (clipped) | Caribbean cruising box | ~1-5 MB | UNEP-WCMC General Data License (non-commercial, attribution, no redistribution; verified 2026-12-23 at unep-wcmc.org/en/general-data-license) |
 
 GEBCO is not yet wired (TODO-026). Reef data requires manual download (TODO-027 done). The chart store currently holds NOAA
 ENC and OSM water polygons.

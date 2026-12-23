@@ -8,7 +8,7 @@ The passage planner stands on open data and on other people's published work. Cr
 - **Charts:** [NOAA Electronic Navigational Charts](https://charts.noaa.gov/ENCs/ENCs.shtml) (US public domain).
 - **Bathymetry:** [GEBCO](https://www.gebco.net/) global grid (attribution required).
 - **Coastline:** [OpenStreetMap water polygons](https://osmdata.openstreetmap.de/) (ODbL, (c) OpenStreetMap contributors).
-- **Coral reef extent:** UNEP-WCMC, WorldFish Centre, WRI and TNC global reef data (non-commercial use, attribution required).
+- **Coral reef extent:** UNEP-WCMC General Data License (excluding WDPA), https://www.unep-wcmc.org/en/general-data-license. No commercial use of the data or of work derived from it without written permission from UNEP-WCMC, and the data may not be redistributed; for that reason this repository ships no reef data, you download it from UNEP-WCMC yourself and use it under their terms. Required citation: *UNEP-WCMC, WorldFish Centre, WRI, TNC (2021). Global distribution of coral reefs, compiled from multiple sources including the Millennium Coral Reef Mapping Project. Version 4.1, updated by UNEP-WCMC. Includes contributions from IMaRS-USF and IRD (2005), IMaRS-USF (2005) and Spalding et al. (2001). Cambridge (UK): UN Environment Programme World Conservation Monitoring Centre. Data DOI: https://doi.org/10.34892/t2wk-5t34.*
 - **Weather fronts:** NOAA Weather Prediction Center national forecast chart.
 - **Forecast ensembles:** [Open-Meteo](https://open-meteo.com/).
 

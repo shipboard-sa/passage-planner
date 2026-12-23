@@ -37,7 +37,7 @@ or the web form (next section), which calls the same generation code.
 ### November 2026
 
 - **Tidal current predictions** — NOAA CO-OPS tidal current data for Gulf coast inlets, integrated into passage timing.
-- **Reef polygon obstacle layers** — UNEP-WCMC/TNC coral reef data (CC BY 4.0) wired into Caribbean obstacle screening.
+- **Reef polygon obstacle layers** — UNEP-WCMC/TNC coral reef data (UNEP-WCMC General Data License: non-commercial, attribution; not redistributed here - see ACKNOWLEDGEMENTS.md) wired into Caribbean obstacle screening.
 - **ProtectedSeas restricted areas (Phase 1)** — ProtectedSeas Navigator data layer for marine protected areas and restricted zones along the corridor.
 - **Weather dashboard** — interactive 5-day synoptic weather charts with isobar contours, H/L pressure centers, wind barbs, and frontal analysis (GFS-driven).
 - **Corridor solver + obstacle pipeline** — restricted-area and obstacle corridor checks against the route, with briefing section 5e output.
