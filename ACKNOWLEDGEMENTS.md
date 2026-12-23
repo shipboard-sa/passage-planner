@@ -16,7 +16,9 @@ This repository does not ship these datasets; you download them under their own 
 
 ## Ideas
 
-No third-party design is credited here yet. When an idea from another project changes our design it is added with a link and its licence.
+- **WindSloth** by antmail123, a boat automation system built on these shared repositories (a private project, so there is no link). Two of its ideas shaped this planner: the local chart-data pipeline behind the obstacle checks, and the synoptic weather chart with isobars and fronts. Ideas only: the code here was written for this project.
+
+Other credits are added with a link and licence when an idea from another project changes our design.
 
 ## Missing a credit?
 
