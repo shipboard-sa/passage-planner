@@ -98,6 +98,7 @@ def _tides_client(*, stations=_STATIONS, predictions=_PREDICTIONS, tmp: Path) ->
 def test_nearest_station_picks_closest(tmp_path: Path) -> None:
     c = _tides_client(tmp=tmp_path)
     st = c.nearest_station(30.15, -89.05)
+    assert st is not None
     assert st.station_id == "8760000"
     assert st.distance_nm < 10
     assert st.is_distant is False
@@ -239,3 +240,64 @@ def test_assess_route_deep_water_waypoints_need_no_screenshot(tmp_path: Path) ->
     assert report.waypoints[0].needs_screenshot is True
     assert all(not w.needs_screenshot for w in report.waypoints[1:])
     assert all(w.deep_water for w in report.waypoints[1:])
+
+
+# -- distance cap (RT-D-31) ------------------------------------------
+
+# Synthetic list shaped like the recorded CO-OPS probe: a US station and a Nassau one.
+_US_ONLY = {"stations": [{"id": "8723214", "name": "Virginia Key FL", "lat": 25.73, "lng": -80.16}]}
+_WITH_NASSAU = {"stations": _US_ONLY["stations"]
+                + [{"id": "TEC4623", "name": "Nassau", "lat": 25.08, "lng": -77.35}]}
+
+
+def test_bahamas_position_gets_no_prediction_not_distant_us_station(tmp_path: Path) -> None:
+    c = _tides_client(stations=_US_ONLY, tmp=tmp_path)
+    assert c.nearest_station(24.7, -77.8) is None  # Andros, ~140 NM from Miami
+
+
+def test_us_position_still_works(tmp_path: Path) -> None:
+    c = _tides_client(stations=_US_ONLY, tmp=tmp_path)
+    st = c.nearest_station(25.7, -80.1)
+    assert st is not None and st.station_id == "8723214"
+
+
+def test_cap_is_configurable(tmp_path: Path) -> None:
+    c = _tides_client(stations=_WITH_NASSAU, tmp=tmp_path)
+    assert c.nearest_station(25.41, -77.90) is not None  # Chub Cay ~36 NM from Nassau
+    c2 = TidesClient(cache_dir=tmp_path / "x", max_station_nm=20.0,
+                     http=httpx.Client(transport=httpx.MockTransport(
+                         lambda r: httpx.Response(200, json=_WITH_NASSAU))))
+    assert c2.nearest_station(25.41, -77.90) is None
+
+
+def test_load_max_station_nm(tmp_path: Path) -> None:
+    from passage_planner.hydro.tides import load_max_station_nm
+    f = tmp_path / "hydro.toml"
+    f.write_text("max_station_nm = 30\n", encoding="utf-8")
+    assert load_max_station_nm(f) == 30.0
+    assert load_max_station_nm(tmp_path / "missing.toml") == 50.0
+    f.write_text("max_station_nm = -1\n", encoding="utf-8")
+    assert load_max_station_nm(f) == 50.0
+    assert load_max_station_nm() == 50.0  # the shipped config/hydro.toml
+
+
+def test_assess_and_briefing_say_no_prediction_beyond_cap(tmp_path: Path) -> None:
+    """Shallow Bahamas waypoints with only far US stations: flagged, no tide shown."""
+    from passage_planner.briefing import _depth_clearance_hydro
+    from tests.test_briefing import _inputs
+
+    app = load(ROOT / "config")
+    route = parse_gpx(FIXTURES / "navionics_style.gpx")  # FLD -> Bahamas
+    plan = PassagePlan(route=route, depart_utc=_T + timedelta(hours=2), planning_speed_kn=6.5)
+    far_us = {"stations": [{"id": "8760000", "name": "Far US", "lat": 30.2, "lng": -89.0}]}
+    tides = _tides_client(stations=far_us, tmp=tmp_path)
+    enc = _enc_client([])
+    report = assess_route(
+        app.vessel, plan, tides=tides, enc=enc,
+        bathy=_bathy_client([-3.0] * len(route.waypoints)),
+    )
+    w = report.waypoints[-1]
+    assert w.station is None and w.no_prediction is True and w.tide_at_eta_ft is None
+    md = _depth_clearance_hydro(_inputs(hydro=report))
+    assert "no tide or current prediction here" in md.lower()
+    assert "Far US" not in md

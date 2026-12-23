@@ -1,7 +1,10 @@
 <!--
 Purpose: current build status - what's done, what's open, what's explicitly
     deferred, for passage-planner.
-Version: v12 (2026-10-18) - stale-record pass: polar owner = Ship's
+Version: v14 (2026-11-12) - synoptic chart rendering updated: Part B frontal boundaries done
+    (WindSloth 06). v13 (2026-11-11) - synoptic chart rendering added to Done
+    (WindSloth 06 Part A).
+    v12 (2026-10-18) - stale-record pass: polar owner = Ship's
     Automation (D-125) in Re-point 1 and the non-goal; dead Influx read
     marked done 10-07 (SignalK half still open); step 7 reads the history
     API; sweep = 42 solves; vessel-name item closed (numeral 2 in
@@ -10,7 +13,7 @@ Version: v12 (2026-10-18) - stale-record pass: polar owner = Ship's
     Automation" open block (the InfluxDB polar read is dead since the Pi was
     rebuilt 2026-10-06; step 7 must use the history API); stale open items
     closed (mx-inv proxy PUT/DELETE is in the live branch, Documents/Comms
-    forms built, research proven and its try-list exercised, Example Buddy
+    forms built, research proven and its try-list exercised, Steel Breeze
     paste-in exists); Docker readiness and the sweep's real default size
     (21 x 2) recorded; polar non-goal marked open again. v10 (2026-09-22):
     fleet follow-ups done. v9: weather-routing steps 1-6 shipped.
@@ -73,7 +76,7 @@ No code changes since 2026-09-24 (Docker readiness) apart from a naming sweep on
 - **`polar_baseline` wired from InfluxDB** (2026-09-18; **superseded 2026-10-06** - that InfluxDB
   was retired with the old automation stack, see Open "Re-point"): `polar_source =
   "derived"`; `InfluxReader.polar_baseline()` + `polar.polar_from_grid()`
-  read the builder's live measurement, soft-falling-back to `config/baseline.pol`
+  read the previous automation partner's live measurement, soft-falling-back to `config/baseline.pol`
   exactly like every other optional source. Live-verified against the real
   server. See [Operations](Operations.md#polar-current-state-and-how-to-change-it).
 - **Reorg path bug fixed** (2026-09-18): `[infra.ops_panel].db_path` →
@@ -98,7 +101,7 @@ No code changes since 2026-09-24 (Docker readiness) apart from a naming sweep on
 
 - **`polar_baseline` brought fully LIVE** (2026-09-18, later): the config
   flip that was previously the "open" item below is done —
-  `[infra.influx].enabled = true`, `HYLAS_INFLUX_TOKEN` is a persistent
+  `[infra.influx].enabled = true`, `PASSAGE_INFLUX_TOKEN` is a persistent
   Windows user env var. §2's Polar table row now shows what was *actually*
   resolved (`PassageAnalysis.polar_source`), not just the config's declared
   mode — a real, separate bug from just mislabeling: `_load_polar()`'s
@@ -106,7 +109,7 @@ No code changes since 2026-09-24 (Docker readiness) apart from a naming sweep on
   the registry level but not yet visible to a given running process would
   400 the whole briefing instead of falling back gracefully. Fixed, with a
   regression test. Live-verified: the same test route went from 0% sail
-  (PROVISIONAL) to 51% sail (the builder's real polar) — see
+  (PROVISIONAL) to 51% sail (the previous automation partner's real polar) — see
   [Operations](Operations.md#polar-current-state-and-how-to-change-it).
 
 - **Submit guard for unresearched shore logistics** (2026-09-21): the web
@@ -165,20 +168,31 @@ No code changes since 2026-09-24 (Docker readiness) apart from a naming sweep on
   [Design Decisions](Design-Decisions.md#a-buddy-boats-real-polar-comes-from-a-paste-never-a-scrape-or-a-fetch)
   for why. A buddy boat's real polar (`BuddyBoat.polar_file`) is checked on every leg against the
   fleet target speed (`analysis.BUDDY_BELOW_TARGET`); the old fixed-60°-TWA multihull heuristic
-  (`MULTIHULL_UPWIND`) still applies only to a buddy with no real polar on file. Example Buddy's MMSI
+  (`MULTIHULL_UPWIND`) still applies only to a buddy with no real polar on file. Steel Breeze's MMSI
   is now on file too (`config/vessel.toml`, from MarineTraffic).
 
 - **Documents and Comms forms** (2026-09-22): `DocumentsPanel.tsx` / `CommsPanel.tsx` write
   `config/papers.toml` / `config/comms.toml` directly through `GET|POST /api/papers` and
   `/api/comms`; the Advanced-options uploads stay as a one-off override. See
   [Design Decisions](Design-Decisions.md#documents-and-comms-forms-write-paperstomlcommstoml-directly---a-machine-written-file-not-hand-curated-prose).
+- **Synoptic chart rendering** (2026-11-11 Part A, 2026-11-12 Part B; WindSloth 06): inline SVG
+  synoptic weather charts in briefing section 3e — isobars (4 hPa contours via `contourpy`), wind
+  barbs (standard met convention), H/L pressure centers, frontal boundaries (cold/warm/stationary/
+  occluded/trough from NOAA WPC National Forecast Chart data), route track, lat/lon grid. Wide-area
+  grid (±5° from route center, 1° step) from Open-Meteo forecast API only (no marine API — RT-D-6),
+  cached under `var/cache/`. Frontal data from WPC JS files (`fronts91f.js`..`fronts99f.js`, no 97),
+  cached 6 h under `var/cache/fronts_*.json`; coverage ~20-58°N (Gulf + western Atlantic; Caribbean
+  south of ~20°N generally not covered — RT-F-5). Up to 3 charts (departure, +24 h, +48 h).
+  `synoptic.py` (pure renderer), `weather/fronts.py` (WPC fetcher/parser), `weather/field.py`
+  (`fetch_synoptic_grids`), `weather/openmeteo.py` (`fetch_pressure_wind`). CLI: `--no-synoptic`.
+  635 tests.
 - **Research with Claude proven and its try-list exercised** (2026-09-21/22): real runs through the
   panel and the live API (about 2.5-4 min, $0.50-0.90 per port); submit guard, ambiguous name, cancel,
   hand-edit protection, the Advanced-options switches and uploads all checked live; one bug found and
   fixed (orphaned section after a rename now warns, with Remove).
 - **mx-inv proxy forwards PUT and DELETE** (mx-inv commit `b54d8c5`, 2026-09-21): in mx-inv's live
   branch, so the Depth check's PUT/DELETE work through `:8000`; the POST twins stay.
-- **Docker readiness** (2026-09-24, mx-inv Docker spec v5): `GET /api/health`, `HYLAS_INFLUX_URL`
+- **Docker readiness** (2026-09-24, mx-inv Docker spec v5): `GET /api/health`, `PASSAGE_INFLUX_URL`
   override, `Dockerfile` + allowlist `.dockerignore`, CI image job (build, run as UID 2300, probe
   health). Nothing pushed to a registry; not deployed.
 
@@ -190,34 +204,33 @@ this page tracks *current* status.
 
 Roughly in priority order - not a commitment, just where things stand:
 
-- **Re-point to Ship's Automation** (new 2026-10-07; config half done 10-07, no code re-pointed). the builder's
+- **Re-point to Ship's Automation** (new 2026-10-07; config done 11-06, no code re-pointed yet). the previous automation partner's
   stack and its InfluxDB are retired; the dead read is switched off. See
   [Data Flows (1)](Data-Flows-and-Interfaces.md#1-boat-data-ships-automation-current-and-the-retired-influxdb-read).
-  1. **Polar source - owner decided (the owner 2026-10-07, Ship's Automation D-125):** Ship's Automation
-     owns the measured polar - it builds it from its history + the mx-inv sail set and publishes a
-     `.pol`; routing reads that file (`polar_source` back to a live source then) and keeps
-     `config/baseline.pol` as the fallback. Open: the publish path/format, and whether to recover the
-     15 x 11 derived grid from the builder's archived data.
+  1. ~~**Polar source - owner decided (the owner 2026-10-07, Ship's Automation D-125).**~~ **Done 2026-11-06:**
+     Ship's Automation has the polar builder (archived on SA side). Routing reads the `.pol` it
+     publishes and keeps `config/baseline.pol` as the fallback. The `.pol` format spec was sent to
+     SA 2026-11-06.
   2. ~~**Stop the dead read.**~~ **Done 2026-10-07:** `config/vessel.toml` has `polar_source =
-     "baseline"` and `[infra.influx] enabled = false` (suite back to ~14 s). Still open: point the
-     unused `[infra.signalk]` block at `http://192.168.1.10:3000` (its URL is the builder's external name)
-     and settle its credentials.
+     "baseline"` and `[infra.influx] enabled = false` (suite back to ~14 s). ~~Point the unused
+     `[infra.signalk]` block at the Pi.~~ **Done 2026-11-06:** URL = `http://192.168.1.21:3000`,
+     `enabled = true`, `token_env` optional (readonly, no auth). No code reads from it yet.
   3. **Step 7 data source.** Rebuild the SOG/STW read for calibration on the history API
-     (`http://192.168.1.10:8090/api/series`); the signal paths to use are **ASSUMED - ask the owner** /
+     (`http://192.168.1.21:8090/api/series`); the signal paths to use are **ASSUMED - ask the owner** /
      to be confirmed against the Ship's Automation signal catalogue.
-  4. Whether a briefing or planned route should be published to Ship's Automation (the old
-     `route_plan` / `route_forecast` write-back idea) - **ASSUMED - ask the owner**; nothing built.
-  5. The `export-polar` and `influx` CLI commands depend on InfluxDB; retire or re-point them with (1).
+  4. **Publish routes/briefings to Ship's Automation: YES (the owner 2026-11-06).** SA needs route data for
+     AIS destination/ETA updates and the cockpit display. Nothing built yet; needs an SA endpoint.
+  5. ~~The `export-polar` and `influx` CLI commands depend on InfluxDB~~ **Done (2026-11-06).**
+     `influx.py` deleted, both CLI commands removed, `service.resolve_polar()` simplified to file-only
+     (`load_polar()` direct call). `InfluxConfig` kept in config.py (the TOML block stays as a record).
+     529 tests pass; ruff + mypy clean.
 - **Weather routing by wind and current** (scoped 2026-09-21; step 1 done 2026-09-22). The real
   requirement is a route/departure optimizer that uses the boat's polar and ocean current, not an
   animated weather map (the owner already uses Windy Premium to look at weather). Order of work, each
   step shippable:
-  1. ~~`passage-planner export-polar`~~ **Done (2026-09-22).** Writes the live derived polar
-     (Influx `polar_baseline`) as a standard `.pol` (qtVlm/OpenCPN/Windy polar plugin format);
-     `polar.write_pol()`, `service.export_polar()` (no soft fallback — raises rather than
-     silently exporting the provisional file), CLI `passage-planner export-polar [--out PATH]`
-     (default `var/polar_baseline.pol`, gitignored). Live-verified against the real boat config:
-     wrote a real 15 TWA x 11 TWS grid from the builder's InfluxDB measurement.
+  1. ~~`passage-planner export-polar`~~ **Done (2026-09-22), then removed (2026-11-06).**
+     Was: wrote the live derived Influx polar as a `.pol` file. Removed with the rest of the InfluxDB
+     code (item 5 above). `polar.write_pol()` still exists (used by tests and `boat_lookup.py`).
   2. ~~Currents in the existing fixed-route analysis~~ **Done (2026-09-22).**
      `weather/openmeteo.py` fetches `ocean_current_velocity`/`ocean_current_direction` on the
      existing marine call (SMOC, ~8 km; `wind_speed_unit=kn` converts it too, live-verified, no new
@@ -284,6 +297,9 @@ Roughly in priority order - not a commitment, just where things stand:
      `passage-planner solve ROUTE.gpx --depart ... [--out FILE.gpx]` fetches its own field (a separate,
      deliberately coarser grid than the solver's internal one - see `--help`) and writes the solved
      path as GPX; marked EXPERIMENTAL in its own help text. No web endpoint yet.
+  5b. **Departure-trade web page (built 2026-12-23, TODO-430, RT-D-25..28):** the sweep is now also a web page
+     (`/routing/departure.html`) with ECMWF/GFS ensemble spread and advisory notes; no animated map. Code merged to
+     `main`; live after the owner restarts routing. Real-API run of the full 21 x 2 default not yet made.
   5. ~~Departure-window sweep~~ **Built (2026-09-22), tabulation only - no plot.** `sweep.py`'s
      `sweep_departures()` solves the drawn route (the fixed-route `analyze()`, not the corridor
      solver - see below for why) at every candidate departure in a window, on one or more forecast
@@ -306,7 +322,7 @@ Roughly in priority order - not a commitment, just where things stand:
      default. **CLI-surfaced (2026-09-22):** `passage-planner sweep ROUTE.gpx --depart ... [--out FILE.md]`
      — marked EXPERIMENTAL in its own `--help` text (the full 21-candidate/2-model = 42-solve scale is still
      untried live). No web endpoint yet.
-  6. ~~Optional Professional-forecast block~~ **Built (2026-09-22).** `marine_forecaster.py` parses a
+  6. ~~Optional Professional-forecast block~~ **Built (2026-09-22).** `chris_parker.py` parses a
      pasted MWXC "Wx Update" email into sections (TROPICS/ASCAT/BUOYS/IMAGERY/SYNOPSIS/OUTLOOK/
      SUGGEST/PRECIP/WIND/SWELLS) and extracts the highest knot figure mentioned in the WIND section
      — designed against two real archived MWXC emails (not a guessed format; the fixture used for
@@ -320,17 +336,17 @@ Roughly in priority order - not a commitment, just where things stand:
      clean on both platforms. Live-verified: a real briefing run with a structurally-real sample
      correctly extracted a 27 kn peak, compared it against a 13 kn model peak, and rendered the
      disagreement callout. Parker is not subscribed now and can be turned on when needed; 200
-     archived updates (2022-2024) in the owner's email are the test corpus (used for design, not
+     archived updates (2022-2024) in the owner's Gmail are the test corpus (used for design, not
      committed to the repo — see above).
   7. After the shakedown passage: calibrate forecast current against the boat's own SOG minus STW
-     from Ship's Automation's history API (`http://192.168.1.10:8090/api/series`).
+     from Ship's Automation's history API (`http://192.168.1.21:8090/api/series`).
   Paid data was considered (2026-09-21): currents and winds are free and good enough; money is best
   spent on a human forecaster and possibly a short PredictWind term as a solver benchmark. Not a
   substitute for professional routing; decision support next to Windy and the NWS text forecasts.
   **Step 7 data source changed (2026-10-07):** the SOG and STW history now comes from Ship's
   Automation's history API, not InfluxDB (see "Re-point" above). **Sweep scale:** the default window
   is 21 candidates x 2 models = 42 solves (an older note said "40"); only a 3-candidate sweep has run live.
-  **Not built:** web endpoints for `solve` and `sweep`, a a marine forecaster paste box in the web form,
+  **Not built:** web endpoints for `solve` and `sweep`, ~~a Chris Parker paste box in the web form~~ (built 2026-12-23, RT-D-24),
   wiring the sweep's winner into the corridor solver.
 - **Review the FLD -> T&C rerun briefing (the owner, in progress)**: Old Bahama Bay operating status (phone);
   re-run the T&C Security line (CSSN does cover the Turks and Caicos; about $0.60); the research
@@ -347,22 +363,23 @@ Roughly in priority order - not a commitment, just where things stand:
   `path` in `config/papers.toml` at it (calendar-year: renew before lapse). NVDC is correcting the COD
   name typo (emailed 2026-09-11). Nothing is blocking in `papers --trip international`.
 - **Starlink Personal Maritime registration**: parked until nearer departure; needs the COD (whose
-  name misprint "YOUR VESSEL NAME" is with NVDC since 2026-09-11). `config/comms.toml` is done:
+  name misprint "Your Vessel" is with NVDC since 2026-09-11). `config/comms.toml` is done:
   `billing_cycle_day = 24` confirmed 2026-09-10, `priority_gb` unset on purpose.
-- **Example Buddy polar**: the paste-in path exists (Fleet form "Look up this boat"); no ORC certificate
-  for her has been pasted - she may not have one.
-- **Container deployment**: the image is ready; where it runs (Pi or Ship's PC) depends on where
-  mx-inv runs - follows mx-inv's hosting decision.
+- ~~**Steel Breeze polar**~~: **Closed 2026-11-06.** Steel Breeze outperforms us (longer waterline,
+  taller rig, 14 ft drop keel); our polar is the fleet speed constraint. No separate polar needed.
+- **Container deployment / service hosting**: the Docker image is ready but won't be used. **Hosting
+  decided 2026-11-06:** all Ship's PC backends (mx-inv, routing, manuals-RAG, music player) run as NSSM
+  Windows services — not Docker, not bare `.bat`. Implementation pending.
 - **USCG Local Notice to Mariners**: deferred permanently (PDF-only, no feed); `notices.py` points at
   it.
 
 ## Explicitly decided NOT to build (don't re-propose without new information)
 
-- **This project deriving/refining its own polar** - decided while the builder's stack derived it, and
+- **This project deriving/refining its own polar** - decided while the previous automation partner's stack derived it, and
   re-confirmed after that stack was retired: Ship's Automation owns the measured polar (the owner
   2026-10-07, its D-125) and publishes a `.pol`; routing consumes a polar file and does not fit one
   from telemetry. See
-  [Design Decisions](Design-Decisions.md#pure-consumer-of-the-builders-polar-never-a-deriver).
+  [Design Decisions](Design-Decisions.md#pure-consumer-of-partners-polar-never-a-deriver).
 - **A general PDF-rendering pipeline** — `.docx`/`.html` export only;
   PDF is a manual export step from Word/Acrobat. See
   [Design Decisions](Design-Decisions.md#no-pdf-generation-library).

@@ -6,7 +6,7 @@ Purpose: Fetch tile-based SQLite exports from the Garmin ActiveCaptain
     along a route's waypoints.
 Version: v1 (2026-11-06)
 Scope: PRODUCTION
-Architecture: hylas-routing activecaptain subpackage, client layer.
+Architecture: passage-planner activecaptain subpackage, client layer.
 
 The API workflow (from the open-source SDK):
   1. POST bounding boxes -> tile coordinates

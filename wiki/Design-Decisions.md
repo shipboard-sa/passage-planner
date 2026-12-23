@@ -1,9 +1,10 @@
 <!--
 Purpose: the why behind passage-planner's major architectural choices.
-Version: v11 (2026-10-18) - polar-consumer status: owner = Ship's
+Version: v12 (2026-12-02) - passage legs hold the whole route; picked stops set the breaks (RT-D-16).
+    v11 (2026-10-18) - polar-consumer status: owner = Ship's
     Automation (the owner 2026-10-07, its D-125), ASSUMED removed.
     v10 (2026-10-07) - rebuild-from-spec pass: status notes on the
-    three decisions whose counterparty was the builder's stack (polar consumer,
+    three decisions whose counterparty was the previous automation partner's stack (polar consumer,
     write broker, local_buffer config) now that it is retired; the
     provenance-tier entry corrected to what the code does (tiers validated,
     registry not consulted, only the Parker block prints a tag); the proxy
@@ -20,7 +21,7 @@ Version: v11 (2026-10-18) - polar-consumer status: owner = Ship's
     step-4 corridor isochrone solver's design and its live-found
     field-resolution accuracy tradeoff, step 5's choice of the cheap
     fixed-route analyzer over the corridor solver for the departure-window
-    sweep, then step 6's a marine forecaster design and the CLI-before-web wiring
+    sweep, then step 6's Chris Parker design and the CLI-before-web wiring
     decision for solve/sweep.
 Scope: PRODUCTION - engineering wiki, read before touching an area whose
     design was already deliberately settled.
@@ -34,29 +35,29 @@ Invocation: n/a (reference doc)
 Why the system is shaped the way it is — written so a future change doesn't
 accidentally re-litigate a question that was already deliberately settled.
 
-## Pure consumer of the builder's polar, never a deriver
+## Pure consumer of the previous automation partner's polar, never a deriver
 
 **Decision**: this project loads a polar — the static `config/baseline.pol`,
 or (as of 2026-09-18, `polar_source = "derived"`) the live `polar_baseline`
 InfluxDB measurement — and interpolates against it. It does not fit,
 refine, or recompute a polar from telemetry anywhere in the codebase.
 
-**Why**: polar derivation from real sailing data is the builder's job, on
+**Why**: polar derivation from real sailing data is the previous automation partner's job, on
 `your-pi-hostname`, from telemetry his stack already ingests. Duplicating that
 logic here would mean two systems independently deriving performance
 curves from overlapping (or diverging) data — a coordination hazard with no
 upside, since this project has no telemetry pipeline of its own to derive
 from anyway. `config/vessel.toml` names this split directly: the *derivation*
-pipeline belongs to "the builder's empirical polar-derivation pipeline," and this
+pipeline belongs to "the previous automation partner's empirical polar-derivation pipeline," and this
 project's own `polar_source` config option only ever has two values —
-`baseline` (the static file) and `derived` (read the builder's `polar_baseline`
+`baseline` (the static file) and `derived` (read the previous automation partner's `polar_baseline`
 measurement verbatim — wired 2026-09-18). Neither value means "compute one
 here."
 
 **What this actually means in code**: `polar.py` has no fit/regression
 logic, no telemetry ingestion, no write-back — including in
 `polar_from_grid()`, the new (2026-09-18) builder for the InfluxDB shape:
-it assembles exactly the cells the builder published into a grid and rejects an
+it assembles exactly the cells the previous automation partner published into a grid and rejects an
 incomplete one rather than filling the gap by interpolation or estimation.
 `Polar.provisional` is a one-way flag (this file hasn't been replaced by
 measured data yet — always `False` for an Influx-sourced polar) — never a
@@ -67,10 +68,10 @@ many words — it's the consistent shape of everything `polar.py` and
 `config.py`'s `polar_source` option do (and don't do). If a future change
 ever adds telemetry-driven polar fitting to this project, that would be a
 deliberate reversal of a load-bearing assumption across `analysis.py`,
-`briefing.py`, and the the builder coordination story — flag it explicitly rather
+`briefing.py`, and the the previous automation partner coordination story — flag it explicitly rather
 than adding it quietly.
 
-**Status 2026-10-07**: the counterparty is gone. the builder's stack, including the InfluxDB that
+**Status 2026-10-07**: the counterparty is gone. the previous automation partner's stack, including the InfluxDB that
 published `polar_baseline`, was retired when the Pi was rebuilt as Ship's Automation (2026-10-06).
 The code is unchanged; since 2026-10-07 `config/vessel.toml` says `polar_source = "baseline"`, so
 every run uses the PROVISIONAL `config/baseline.pol`.
@@ -174,26 +175,12 @@ a silent one.
 
 ## Provenance tiers on external data sources
 
-**Decision**: `sources.toml`'s `weather_source[]`/`data_source[]` entries
-each carry a `tier`: `primary`, `professional`, or `secondary`. At least one
-enabled primary-tier weather source is required at config load, or
-`ConfigValidationError` is raised.
-
-**Why**: not every weather/data source deserves equal trust in a go/no-go
-decision. GFS/ECMWF via Open-Meteo are primary (free, keyless, always on);
-some sources are marked `professional` (a paid or higher-fidelity feed,
-e.g. a a marine forecaster email/IMAP source, currently disabled) or `secondary`
-(supplementary, not load-bearing on their own). The tier isn't just
-metadata — it's what a human reading the briefing should weight when a
-`--compare` run shows GFS and ECMWF diverging: primary-tier disagreement is
-the confidence signal `weather/compare.py` actually screens for.
-
-**Correction 2026-10-07 (checked against the code)**: the tiers are enforced only at config load
-(at least one enabled primary weather source). No fetcher reads `sources.toml` - every URL is a
-module constant - and the briefing does not print `[Primary Source: ...]` tags; the only tier tag
-emitted is `[Professional Forecast: Marine Forecast Service]` on the a marine forecaster block. The GRIB,
-NWS-text, NDBC and IMAP entries describe sources that were planned, not built. Treat the file as a
-registry of intent until a fetcher is wired to it.
+**Decision** (retired 2026-11-06): `sources.toml` carried provenance tiers (`primary`,
+`professional`, `secondary`) on weather/data sources. The tiers were enforced at config load but no
+fetcher ever read the file — every URL was a module constant. The file was retired rather than wired:
+the indirection added nothing. The only tier tag the briefing emits is `[Professional Forecast:
+Marine Weather Center]` on the Chris Parker block, which is gated by `--parker-file`, not
+`sources.toml`.
 
 ## `local_buffer_path` and `route_forecast` config exist before the code that needs them
 
@@ -208,7 +195,7 @@ write-back path (store briefing output locally first, forward it to
 InfluxDB once a write-scoped token exists, so a LAN outage mid-passage
 doesn't lose a planned write) before the code exists to use it. The
 `vessel.toml` comment states plainly that this is "aspirational" and needs
-either a separate write-scoped token or the builder widening the existing one —
+either a separate write-scoped token or the previous automation partner widening the existing one —
 not yet requested (see [Roadmap](Roadmap.md)). Worth knowing this config
 exists before assuming a write path is further along than it is, and worth
 keeping if/when the write-back is actually built, since the store-and-
@@ -217,17 +204,17 @@ forward shape was chosen up front rather than bolted on later.
 **Status 2026-10-07**: the InfluxDB these fields target no longer exists; the fields are dead
 config until the re-point decides whether any write-back is wanted.
 
-## Let the builder broker InfluxDB writes (inherited from `mx-inv`'s rule)
+## Let the previous automation partner broker InfluxDB writes (inherited from `mx-inv`'s rule)
 
 **Decision**: this project holds a read-only InfluxDB token and has no
 write path at all — not even a disabled one, unlike `mx-inv`'s
 `vessel_log.py`/`sail_config.py` brokers, which at least exist in code
-(disabled by default) pending the builder's endpoint. This project doesn't have
+(disabled by default) pending the previous automation partner's endpoint. This project doesn't have
 broker code yet either, because the write-back feature itself hasn't been
 built (see [Roadmap](Roadmap.md)).
 
 **Why**: consistent with the same rule `mx-inv`'s wiki documents — a single
-owner for the InfluxDB schema/write path (the builder's `your-pi-hostname` stack)
+owner for the InfluxDB schema/write path (the previous automation partner's `your-pi-hostname` stack)
 rather than multiple systems writing overlapping measurements
 independently. When `route_plan`/`route_forecast` write-back is eventually
 built, the expected shape (per the config fields already in place) is a
@@ -305,7 +292,7 @@ that matter most are the water and air draft and whether a boat is a monohull or
 changes upwind performance dramatically. A lifting-keel boat's keel-down draft is for open water only;
 arrival, departure and anchoring use the keel-up draft (the owner, 2026-09-21). Make and model are stored
 for production boats because their characteristics are the natural starting point for a generic polar
-later; a converted racer such as Example Buddy is the exception and needs measured data. A multihull's
+later; a converted racer such as Steel Breeze is the exception and needs measured data. A multihull's
 effect is only flagged for now (a generic upwind rule, not a catamaran polar), and the form uses POST
 rather than PUT/DELETE because mx-inv's `/routing` proxy forwards only GET and POST.
 
@@ -487,9 +474,9 @@ cheap analyzer, then re-solves only the winning departure with the corridor solv
 route suggestion, is the natural next integration — not built now, flagged here so a future session
 doesn't have to re-derive why the two are still separate.
 
-## a marine forecaster's professional forecast: peak-wind comparison only, and always optional
+## Chris Parker's professional forecast: peak-wind comparison only, and always optional
 
-**Decision** (2026-09-22, weather-routing step 6): `marine_forecaster.py` extracts a single number from
+**Decision** (2026-09-22, weather-routing step 6): `chris_parker.py` extracts a single number from
 a pasted MWXC email — the highest knot figure in its WIND section — and compares that against
 `PassageAnalysis.peak_wind_kn`. It does not attempt to parse per-area, per-time-window figures and
 match them against specific legs. Briefing section 3d renders only when
@@ -498,7 +485,7 @@ subscribed most of the time), the section is omitted entirely, not replaced with
 block the way every other not-yet-wired feed in this project is.
 
 **Why a single peak figure, not per-area parsing**: two real archived MWXC emails (2024-09-20 and
-2024-10-30, from the owner's email, the "200 archived updates" the roadmap names as the test corpus)
+2024-10-30, from the owner's Gmail, the "200 archived updates" the roadmap names as the test corpus)
 confirmed the section structure is consistent (TROPICS/ASCAT/BUOYS/IMAGERY/SYNOPSIS/OUTLOOK/
 SUGGEST/PRECIP/WIND/SWELLS) but the *area names inside SUGGEST/PRECIP/WIND* are not — each update
 free-hands a different partition of the Caribbean, worded differently. Reliably mapping "this leg,
@@ -512,9 +499,9 @@ cross-check the roadmap actually asked for.
 
 **Why "absent means omitted," breaking the project's own PENDING-block convention**: every other
 deferred section (NHC tropical, ENC depth, the CIQ portals) is a feed this tool is *supposed* to
-have and doesn't yet — a real gap worth calling out every time. a marine forecaster is different in kind:
-it is a subscription the owner turns on and off around specific passages (see `config/sources.toml`'s
-`mwxc` entry, `enabled = false` by default), so "nothing was pasted" is the expected steady state,
+have and doesn't yet — a real gap worth calling out every time. Chris Parker is different in kind:
+it is a subscription the owner turns on and off around specific passages (Marine Weather Center is
+seasonal), so "nothing was pasted" is the expected steady state,
 not a gap. A PENDING block here would nag on every briefing the owner generates while not subscribed,
 which is most of them.
 
@@ -566,7 +553,7 @@ by construction, so this doesn't apply there, but the same paste-in mechanism se
 
 **Why this doesn't conflict with "pure consumer, never a deriver" above**: that decision is about
 *this vessel's own* polar, and specifically about never fitting/regressing one from telemetry —
-the builder's job. A buddy boat's ORC-certificate polar is neither: it's not this vessel's, and it isn't
+the previous automation partner's job. A buddy boat's ORC-certificate polar is neither: it's not this vessel's, and it isn't
 derived from anything, it's *parsed verbatim* from a rated, measured VPP table someone else already
 computed. `boat_lookup.py` has no fit/regression logic of its own, same spirit as `polar.py`.
 
@@ -689,5 +676,63 @@ Storage) → download gzipped SQLite `.db.gz` → query locally. Auth is an API 
 Also available to the shore-logistics research agent as a structured data pre-fill.
 
 **API key**: read from `ACTIVECAPTAIN_API_KEY` env var. Stage vs production controlled by
-`[infra.activecaptain].env` (default `stage`). Stage key approved; production pending Garmin
-review.
+`ACTIVECAPTAIN_ENV` (default `production`). Stage key approved; production pending Garmin
+review. Privacy policy published at `https://tools.example.com/index.php?title=Privacy_Policy`.
+
+## Stops are cuts in the route, and the picked stops say where (RT-D-16, 2026-12-02)
+
+The first stop detection read a run of short waypoint legs as harbor maneuvering and left those legs
+out of every passage leg. That suited a hand-keyed route of a few long legs. On a dense Navionics
+export nearly every leg is short, so section 4 kept 313 of 513 NM and read the tank and water high
+(RT-F-22).
+
+- **Rejected: keep stops as blocks of left-out legs and print a block for each.** On the dense route
+  the "stop" blocks would hold most of the ICW run from New Orleans, which is passage, not harbor.
+- **Rejected: find stops by nearness to a listed arrival place.** The route passes Egmont Key closer
+  than it passes Cat Island, a planned stop.
+- **Chosen:** cut the route at waypoints, so nothing can fall out of the totals, and take the cuts from
+  the stops already picked on the form. Turn-backs are the one stop the track itself proves. The old
+  short-leg rule stays as the guess when no stop is picked, and section 4 says so.
+
+The rules and thresholds: [Logic-Flows](Logic-Flows.md) "Passage legs and stops".
+
+## Parker emails: drop folder, drift-tolerant parser, raw-text fallback (RT-D-24, 2026-12-23)
+
+**Decision.** Parker text reaches the briefing and dashboard through a git-ignored drop folder
+(`var/parker/drop/`, one file per email, date in the name). Both a web paste box and a read-only Gmail
+grab write there, so a manual paste works when the automatic route fails. The newest file inside a
+48 h window is used. The parser reports a confidence; if it cannot find the WIND section with a sane
+figure and at least two other known sections, the briefing shows his raw text verbatim as "not parsed -
+format changed" and logs a warning, never a guessed number. Every pattern is in `config/parker.toml`.
+
+**Why.** The 2024 emails were the only samples; the owner expects the format may have changed. Checked against
+the four 2024 emails (Gmail, read-only, not committed): headers, `@12-24g30k` wind notation and a bare
+`g22` gust matched; Interim Tropical emails have no WIND section, so the old "whole text" fallback could
+have read a hurricane's 65k as regional wind - removed. **Reopen if** MWXC changes layout (edit the TOML)
+or the owner wants the dashboard to render sections.
+**Privacy.** Subscriber text is never committed or published; tests use synthetic snippets.
+
+
+## Departure-trade page: reuse the sweep, ensemble from Open-Meteo, notes never gate (RT-D-25..28, 2026-12-23)
+
+**Decision.** The page runs the existing `sweep_departures` (fixed-route `analyze()`, the same 21 x 2 shape)
+and adds ensemble spread beside it. It is a background job (the research-job pattern) because a paced sweep takes
+minutes. Advisory notes (wind 30 kn, seas 15 ft, ensemble share over the wind limit) are text and badges only;
+the limits live in `vessel.toml [departure_trade]`; a test proves a flagged departure is still listed.
+
+**Why Open-Meteo ensemble, and what was checked.** Free tier per the provider's pricing page: 600 calls/min,
+5,000/h, 10,000/day, non-commercial, CC BY 4.0 attribution (the page footer says so). Live probe 12-23:
+`ecmwf_ifs025` returns control + 50 members, `gfs025` control + 30, keys `wind_speed_10m_memberNN`, hourly times
+with `wind_speed_unit=kn` honoured. `wave_height` on the ensemble endpoint returns null for every hour, so seas
+get no ensemble share (an honest "not available", never a guess). One request per model per 40 locations covers
+the whole window (route sample positions do not change with departure time), so the ensemble costs 2-4 calls
+a job, cached 3 h.
+
+**Rejected.** A separate NWS/NOAA ensemble pull (bigger, more code, no gain for the question). Per-member
+marine data (not offered). Hiding or greying departures over a limit (RT-D-26). Pooling ECMWF and GFS under one
+label without showing each (both shown; "worst case" is the pooled p90, RT-D-27).
+
+**Known limits.** Ensemble members are 0.25 degree and wind only, so their duration omits the wave penalty the
+deterministic rows include; the ensemble's 10-day (GFS) horizon is shorter than ECMWF's 15, so late departures
+in a long window may show fewer members or none. **Reopen if** Open-Meteo adds ensemble waves, changes the free
+limits, or the owner wants the page to rank departures (not asked).

@@ -1,4 +1,15 @@
-"""Tests for the CLI wiring (forecast fetches are stubbed)."""
+"""Tests for the CLI wiring (forecast fetches are stubbed).
+
+Purpose: Assert that CLI flags reach the briefing and its output files.
+Version: v4 (2026-12-05) - the AIS destination warning from run_brief.
+    v3 (2026-12-02) - distance-from-land wiring and `--no-land` (TODO-046b);
+    the PC's chart store is not read.
+    v2 (2026-12-02) - remote feeds the tests do not exercise are stubbed or
+    switched off; the route-plan push is recorded by conftest, never sent.
+Scope: PRODUCTION - part of the passage-planner test suite.
+Architecture: cli.main() on the shipped config; network blocked by conftest.py.
+Invocation: .venv/Scripts/python.exe -m pytest tests/test_cli.py
+"""
 
 from __future__ import annotations
 
@@ -8,8 +19,6 @@ from pathlib import Path
 import pytest
 
 from passage_planner import cli, service
-from passage_planner.errors import InfluxError
-from passage_planner.polar import Polar, load_polar
 from passage_planner.weather.model import ForecastPoint, RouteForecast
 
 FIXTURE = Path(__file__).resolve().parent / "fixtures" / "nola_to_gulfport.gpx"
@@ -29,15 +38,64 @@ def _fake_forecast(fixes, route_name: str) -> RouteForecast:
     return RouteForecast(route_name=route_name, issued=datetime.now(UTC), points=pts)
 
 
-def test_brief_writes_three_files(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+class _NoChartStore:
+    """Stands in for CoastChecker, so these tests never read the PC's chart store."""
+
+    available = False
+
+    def __init__(self, osm_water_dir: Path) -> None:
+        pass
+
+
+@pytest.fixture(autouse=True)
+def _no_remote_feeds(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Feeds `brief` fetches unless told not to; the tests here do not exercise them."""
+    monkeypatch.setattr(service, "fetch_synoptic_grids_sync", lambda *a, **kw: [])
+    monkeypatch.setattr(service, "CoastChecker", _NoChartStore)
+
+
+@pytest.mark.parametrize("skip", [False, True])
+def test_brief_wires_distance_from_land(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, skip: bool
+) -> None:
+    pytest.importorskip("pyogrio.raw")
+    from shapely.geometry import box
+    from test_landdist import write_tiles
+
+    from passage_planner.hydro.landdist import LandIndex
+
+    chart = write_tiles(tmp_path, range(-91, -86), range(27, 32), [box(-92.0, 30.9, -85.0, 33.0)])
+
+    class _Store(_NoChartStore):
+        available = True
+
+    load = LandIndex.load
+    monkeypatch.setattr(service, "CoastChecker", _Store)
+    monkeypatch.setattr(service.LandIndex, "load", lambda _dir, points: load(chart, points))
+    monkeypatch.setattr(service, "fetch_route_forecast", _fake_forecast)
+    monkeypatch.chdir(ROOT)
+    depart = (datetime.now(UTC) + timedelta(days=1)).strftime("%Y-%m-%dT12:00Z")
+    rc = cli.main([
+        "brief", str(FIXTURE), "--depart", depart, "--no-tropical", "--no-tides",
+        "--no-maintenance", "--no-papers", "--no-notices", "--out-dir", str(tmp_path),
+        "--stem", "l", *(["--no-land"] if skip else []),
+    ])
+    assert rc == 0
+    md = (tmp_path / "l.md").read_text(encoding="utf-8")
+    assert ("5g. Distance from land" in md) is not skip
+
+
+def test_brief_writes_three_files(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, sa_pushes: list[dict[str, object]]
+) -> None:
     monkeypatch.setattr(service, "fetch_route_forecast", _fake_forecast)
     monkeypatch.chdir(ROOT)  # so config/ and config/baseline.pol resolve
 
     depart = (datetime.now(UTC) + timedelta(days=1)).strftime("%Y-%m-%dT12:00Z")
     rc = cli.main([
         "brief", str(FIXTURE), "--depart", depart, "--to", "bahamas",
-        "--crew", "skipper,mate", "--no-tropical", "--no-tides", "--no-maintenance",
-        "--no-papers", "--no-notices", "--out-dir", str(tmp_path), "--stem", "t",
+        "--crew", "Skipper,Mate", "--no-tropical", "--no-tides", "--no-maintenance",
+        "--no-papers", "--no-notices", "--no-advisories", "--out-dir", str(tmp_path), "--stem", "t",
     ])
     assert rc == 0
     for ext in ("md", "html", "docx"):
@@ -45,8 +103,34 @@ def test_brief_writes_three_files(tmp_path: Path, monkeypatch: pytest.MonkeyPatc
     md = (tmp_path / "t.md").read_text(encoding="utf-8")
     assert "# Passage Briefing" in md
     assert "Click2Clear" in md  # Bahamas CIQ
-    assert "SV Example Buddy" in md  # buddy boat from shipped config
+    assert "SV Steel Breeze" in md  # buddy boat from shipped config
     assert "CDT" in md or "CST" in md  # times are boat-local, not UTC
+    # the shipped config pushes to Ship's Automation; conftest records it instead
+    assert sa_pushes == [{"destination": None, "pob": 2}]
+
+
+def test_brief_warns_when_the_ais_destination_is_changed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, sa_pushes: list[dict[str, object]]
+) -> None:
+    monkeypatch.setattr(service, "fetch_route_forecast", _fake_forecast)
+    monkeypatch.chdir(ROOT)
+    results: list[service.BriefResult] = []
+
+    def _keep(args):
+        results.append(service.run_brief(args))
+        return results[-1]
+
+    monkeypatch.setattr(cli, "run_brief", _keep)
+    depart = (datetime.now(UTC) + timedelta(days=1)).strftime("%Y-%m-%dT12:00Z")
+    rc = cli.main([
+        "brief", str(FIXTURE), "--depart", depart, "--destination", "Fort Myers, FL",
+        "--no-tropical", "--no-tides", "--no-maintenance", "--no-papers", "--no-notices",
+        "--no-advisories", "--no-land", "--out-dir", str(tmp_path), "--stem", "a",
+    ])
+    assert rc == 0
+    assert sa_pushes[0]["destination"] == "Fort Myers, FL"  # the push itself cleans it
+    assert results[0].ais_destination == "FORT MYERS FL"
+    assert [w for w in results[0].warnings if w.startswith("AIS destination changed")]
 
 
 def test_brief_wires_nga_notices(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -92,7 +176,8 @@ def test_brief_wires_parker_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     depart = (datetime.now(UTC) + timedelta(days=1)).strftime("%Y-%m-%dT12:00Z")
     rc = cli.main([
         "brief", str(FIXTURE), "--depart", depart, "--no-tropical", "--no-tides",
-        "--no-maintenance", "--no-papers", "--out-dir", str(tmp_path), "--stem", "p",
+        "--no-maintenance", "--no-papers", "--no-notices", "--out-dir", str(tmp_path),
+        "--stem", "p",
         "--parker-file", str(parker_file),
     ])
     assert rc == 0
@@ -109,7 +194,8 @@ def test_brief_omits_parker_section_without_the_flag(
     depart = (datetime.now(UTC) + timedelta(days=1)).strftime("%Y-%m-%dT12:00Z")
     rc = cli.main([
         "brief", str(FIXTURE), "--depart", depart, "--no-tropical", "--no-tides",
-        "--no-maintenance", "--no-papers", "--out-dir", str(tmp_path), "--stem", "q",
+        "--no-maintenance", "--no-papers", "--no-notices", "--out-dir", str(tmp_path),
+        "--stem", "q",
     ])
     assert rc == 0
     md = (tmp_path / "q.md").read_text(encoding="utf-8")
@@ -126,52 +212,6 @@ def test_missing_route_returns_error(tmp_path: Path, monkeypatch: pytest.MonkeyP
     depart = (datetime.now(UTC) + timedelta(days=1)).strftime("%Y-%m-%dT12:00Z")
     rc = cli.main(["brief", str(tmp_path / "nope.gpx"), "--depart", depart, "--no-tropical"])
     assert rc == 1
-
-
-# -- export-polar --------------------------------------------------------
-
-
-_DERIVED = Polar(
-    twa_axis=(60.0, 110.0), tws_axis=(10.0, 12.0),
-    grid=((6.3, 6.8), (6.9, 7.5)),
-    source="influxdb:boat/polar_baseline", provisional=False,
-)
-
-
-def test_export_polar_writes_a_loadable_pol_file(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.chdir(ROOT)
-    monkeypatch.setattr(cli, "export_polar", lambda app: _DERIVED)
-    out = tmp_path / "exported.pol"
-    rc = cli.main(["export-polar", "--out", str(out)])
-    assert rc == 0
-    reloaded = load_polar(out)
-    assert reloaded.twa_axis == _DERIVED.twa_axis
-    assert reloaded.speed(12.0, 110.0) == pytest.approx(7.5)
-
-
-def test_export_polar_creates_missing_output_dir(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.chdir(ROOT)
-    monkeypatch.setattr(cli, "export_polar", lambda app: _DERIVED)
-    out = tmp_path / "nested" / "polar_baseline.pol"
-    rc = cli.main(["export-polar", "--out", str(out)])
-    assert rc == 0
-    assert out.exists()
-
-
-def test_export_polar_reports_influx_error(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.chdir(ROOT)
-
-    def _raise(app):
-        raise InfluxError("polar_baseline has no rows yet in InfluxDB")
-
-    monkeypatch.setattr(cli, "export_polar", _raise)
-    rc = cli.main(["export-polar", "--out", str(tmp_path / "x.pol")])
-    assert rc == 1
-    assert not (tmp_path / "x.pol").exists()
 
 
 # -- solve (weather-routing step 4, EXPERIMENTAL) ----------------------------
@@ -252,3 +292,22 @@ def test_sweep_rejects_empty_models(tmp_path: Path, monkeypatch: pytest.MonkeyPa
     depart = (datetime.now(UTC) + timedelta(days=1)).strftime("%Y-%m-%dT12:00Z")
     with pytest.raises(SystemExit):
         cli.main(["sweep", str(FIXTURE), "--depart", depart, "--models", " , "])
+
+
+def test_brief_stop_flags_name_the_leg_breaks(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(service, "fetch_route_forecast", _fake_forecast)
+    monkeypatch.chdir(ROOT)
+    depart = (datetime.now(UTC) + timedelta(days=1)).strftime("%Y-%m-%dT12:00Z")
+    rc = cli.main([
+        "brief", str(ROOT / "tests" / "fixtures" / "nola_to_tampa_dense.gpx"),
+        "--depart", depart, "--no-tropical", "--no-tides", "--no-maintenance", "--no-papers",
+        "--no-notices", "--out-dir", str(tmp_path), "--stem", "s",
+        "--stop", "Cat Island, Mississippi (United States)", "--stop", "Atlantis",
+    ])
+    assert rc == 0
+    md = (tmp_path / "s.md").read_text(encoding="utf-8")
+    assert "### Leg 1: New Orleans → Cat Island" in md
+    assert "Atlantis (not on the arrival list)" in md
+    assert "no leg break at stop Atlantis" in capsys.readouterr().err

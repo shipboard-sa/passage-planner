@@ -2,7 +2,9 @@
 
 Purpose: Emit the per-port shore-logistics Markdown skeleton, measure how much
     of it has been filled in, and flag ports that still look unresearched.
-Version: v5 (2026-09-21) - added strip_template_preamble() so the template's own
+Version: v6 (2026-11-26) - added "Diving" and "Ciguatera" fields
+    (standard pre-departure briefing items, the owner 2026-11-26);
+    v5 (2026-09-21) - added strip_template_preamble() so the template's own
     heading + instructions no longer leak into briefing 7b; v4 added the checked
     "Security / recent incidents" field (situational awareness, CSSN); v3 added
     port_skeleton() (single-port section, used by research.py); v2 added
@@ -62,7 +64,16 @@ LOGISTICS_FIELDS: tuple[tuple[str, str], ...] = (
         "its island or coast; give the number of reports in the last 12 months, the "
         "date of the most recent, and the usual type (dinghy / outboard theft, "
         "boarding, ...)"),
-    ("Notes", "anything else — fleet-specific needs (Example Buddy carries propane), "
+    ("Diving", "SSI dive centers first, PADI where no SSI shop exists: shop name, "
+               "location, website/phone, SSI or PADI, boat vs shore dives, notable sites "
+               "(walls, wrecks, drifts), whether they pick up at anchor, moorings near "
+               "the shop; n/a where diving is impractical (no shop, no access)"),
+    ("Ciguatera", "ciguatera risk for local reef fish here: any local or published "
+                  "advisory (health ministry, NOAA/CDC, cruising guides, local fishers); "
+                  "which species to avoid (barracuda, grouper, snapper, amberjack, moray, "
+                  "large reef predators); any area known for it. Never write that local "
+                  "fish is safe: write what the sources say and the date checked"),
+    ("Notes", "anything else — fleet-specific needs (Steel Breeze carries propane), "
               "seasonal closures, officialdom quirks"),
 )
 

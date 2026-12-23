@@ -1,19 +1,18 @@
 """Sailing polar: load a ``.pol`` grid and interpolate target boat speed.
 
 Purpose: represent a TWA x TWS boat-speed polar and interpolate/VMG-optimize
-    against it, from either a `.pol` file or a `polar_baseline` InfluxDB grid.
+    against it, from a `.pol` file or a sparse grid (ORC certificate).
 Version: v4 (2026-09-22) - `write_pol()` split into `polar_to_pol_text()` (pure
     text, no filesystem write) + a thin `write_pol()` wrapper, so
     backend/main.py's fleet-lookup endpoint can hand a buddy boat's real
     polar to the frontend as text before anything is saved to disk.
 Scope: PRODUCTION - passage-planner's polar model, used by `analysis.py`.
 Architecture: passage-planner subsystem. Pure consumer, never derives/refines a
-    polar itself - see `wiki/Design-Decisions.md`. `service.py` picks the
-    vessel's own polar source (file vs `influx.InfluxReader.polar_baseline()`)
-    per `[performance] polar_source`; a *buddy* boat's polar (see
-    boat_lookup.py) is always a pasted-in ORC certificate, never derived.
-    `write_pol()`/`polar_to_pol_text()` let a derived or pasted polar be
-    handed to third-party tools (qtVlm/OpenCPN/Windy) as a standard file.
+    polar itself - see `wiki/Design-Decisions.md`. `service.py` loads the
+    configured polar file; a *buddy* boat's polar (see boat_lookup.py) is
+    always a pasted-in ORC certificate, never derived.
+    `write_pol()`/`polar_to_pol_text()` let a pasted polar be handed to
+    third-party tools (qtVlm/OpenCPN/Windy) as a standard file.
 
 The ``.pol`` format is the tab-separated grid qtVlm / Expedition / OpenCPN use:
 a header row of TWS values (the first cell is an ignored corner label), then one
@@ -202,8 +201,8 @@ def polar_from_grid(
     cells: Mapping[tuple[float, float], float], *, source: str, provisional: bool = False
 ) -> Polar:
     """Build a :class:`Polar` from a sparse ``(twa_deg, tws_kn) -> boat_speed_kn``
-    mapping — the shape the builder's ``polar_baseline`` InfluxDB measurement comes in
-    (tags ``twa_deg``/``tws_kn``, field ``boat_speed_kn``), as opposed to the
+    mapping — the shape an ORC certificate or grid-based polar comes in
+    (keys ``(twa_deg, tws_kn)`` → ``boat_speed_kn``), as opposed to the
     rectangular ``.pol`` file :func:`load_polar` reads. Every TWA row must carry
     the same set of TWS columns; a partial grid is rejected rather than
     interpolated over silently.

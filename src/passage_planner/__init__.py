@@ -2,8 +2,7 @@
 
 Manual-mode analysis engine for weather routing, polar/fuel evaluation,
 customs/immigration arrival dossiers, and port logistics. Ingests GPX routes
-plus GRIB/text weather; writes along-route forecast extractions to InfluxDB
-(store-and-forward) alongside Signal K telemetry once that feed is live.
+plus weather forecasts; outputs timed passage briefings with safety flags.
 """
 
 from __future__ import annotations
@@ -22,13 +21,9 @@ from .ciq import CountryCIQ, ciq_template, render_dossier
 from .clock import Clock
 from .config import (
     AppConfig,
-    DataSource,
-    SourceRegistry,
     VesselConfig,
     WaterConfig,
-    WeatherSource,
     load,
-    load_source_registry,
     load_vessel_config,
 )
 from .errors import (
@@ -39,12 +34,10 @@ from .errors import (
     FloatPlanError,
     HydroError,
     HydroFetchError,
-    InfluxAuthError,
-    InfluxError,
-    InfluxUnavailableError,
     MissingSecretError,
     NoticeError,
     NoticeFetchError,
+    NoticeMaintenanceError,
     NoticeParseError,
     PolarError,
     RouteContentError,
@@ -76,7 +69,6 @@ from .hydro import (
     depths_template,
     load_waypoint_depths,
 )
-from .influx import GpsFix, InfluxReader, Sample
 from .logistics import (
     LOGISTICS_FIELDS,
     coverage_gaps,
@@ -123,21 +115,15 @@ __all__ = [
     "ConfigVersionError",
     "CountryCIQ",
     "CrewMember",
-    "DataSource",
     "DocKind",
     "Flag",
     "FloatPlanConfig",
     "FloatPlanError",
     "ForecastComparison",
     "ForecastPoint",
-    "GpsFix",
     "HydroError",
     "HydroFetchError",
     "HydroReport",
-    "InfluxAuthError",
-    "InfluxError",
-    "InfluxReader",
-    "InfluxUnavailableError",
     "Leg",
     "LegAnalysis",
     "MaintenanceItem",
@@ -146,6 +132,7 @@ __all__ = [
     "NavWarning",
     "NoticeError",
     "NoticeFetchError",
+    "NoticeMaintenanceError",
     "NoticeParseError",
     "NoticeReport",
     "OpenMeteoClient",
@@ -162,9 +149,7 @@ __all__ = [
     "RouteForecast",
     "RoutingError",
     "SailMode",
-    "Sample",
     "Severity",
-    "SourceRegistry",
     "TideStation",
     "TideWindow",
     "TimedFix",
@@ -178,7 +163,6 @@ __all__ = [
     "WeatherError",
     "WeatherFetchError",
     "WeatherParseError",
-    "WeatherSource",
     "__version__",
     "analyze",
     "assess_route",
@@ -198,7 +182,6 @@ __all__ = [
     "load_float_plan_config",
     "load_polar",
     "load_route",
-    "load_source_registry",
     "load_vessel_config",
     "load_waypoint_depths",
     "logistics_template",

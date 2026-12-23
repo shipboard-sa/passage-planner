@@ -99,3 +99,42 @@ def test_parse_roles_accepts_known_roles_and_rejects_the_rest() -> None:
         with pytest.raises(HTTPException) as exc:
             backend._parse_roles(bad)
         assert exc.value.status_code == 400
+
+
+def test_destination_reaches_run_brief_none_when_blank(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen = _capture(monkeypatch)
+    _post({"destination": "ST PETERSBURG"})
+    assert seen["args"].destination == "ST PETERSBURG"
+    _post({"destination": ""})
+    assert seen["args"].destination is None
+    _post({})
+    assert seen["args"].destination is None
+
+
+def test_picked_stops_reach_run_brief_one_per_line(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen = _capture(monkeypatch)
+    picked = ["Port A, Florida (United States)", "Port St. Joe, Florida (United States)"]
+    _post({"stops": "".join(f"{label}\n" for label in picked)})
+    assert seen["args"].stops == picked
+    _post({})
+    assert seen["args"].stops is None
+
+
+def test_response_says_what_ais_destination_the_route_plan_got(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    point = SimpleNamespace(lat=1.0, lon=2.0)
+    result = SimpleNamespace(
+        paths={}, markdown="", warnings=["AIS destination changed"],
+        ais_destination="FORT MYERS FL",
+        clock=SimpleNamespace(label=lambda *a: "t"),
+        route=SimpleNamespace(waypoints=[point]),
+        analysis=SimpleNamespace(
+            route_name="R", total_nm=1.0, duration_h=1.0, sailing_fraction=0.0,
+            total_fuel_gal=1.0, depart=None, eta=None,
+        ),
+    )
+    monkeypatch.setattr(backend, "run_brief", lambda args: result)
+    resp = _post({"destination": "Fort Myers, FL"})
+    assert resp.status_code == 200
+    assert resp.json()["ais_destination"] == "FORT MYERS FL"

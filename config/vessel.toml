@@ -1,4 +1,4 @@
-# Your Boat Model vessel configuration for route & arrival planning.
+# your vessel vessel configuration for route & arrival planning.
 # Every value here is a planning input. PROVISIONAL markers mean the figure is
 # an estimate to be replaced with measured data once the boat has a track record.
 # Secrets are NEVER stored here - fields ending in *_env name an environment
@@ -9,7 +9,7 @@ config_version = 1
 [vessel]
 name = "Your Vessel"
 model = "your vessel"
-designer = "Your Designer"
+designer = "German Frers"
 rig = "cutter"
 year = 1990
 mmsi = "000000000"
@@ -27,7 +27,7 @@ planning_ft = 8.0                # worst-case loaded draft
 ukc_margin_ft = 2.0              # under-keel clearance required on top of planning_ft
 
 [vessel.air_draft]
-# Composite measured by the skipper: 61 ft slip-measured cabin-top-to-masthead
+# Composite measured by the owner: 61 ft slip-measured cabin-top-to-masthead
 # + ~3 ft whip antennas + ~5 ft waterline-to-cabin-top freeboard.
 masthead_measured_ft = 61.0
 antenna_ft = 3.0
@@ -39,7 +39,7 @@ clearance_buffer_ft = 5.0        # required overhead clearance = planning_ft + b
 # Fresh-water tankage covers COOKING + HYGIENE only. Drinking water is bottled
 # (cases carried), topped up with a ~2 gal jerry can filled each time the
 # watermaker runs - that is outside this budget.
-tank_gal = 150.0
+tank_gal = 160.0                 # port 85 + stbd 75, calibrated by 5/10 gal fills (the owner 2026-12-21)
 per_person_gpd = 3.0             # tank draw per person per day (cooking + washing)
 watermaker_installed = true
 watermaker_commissioned = false  # commission once in clear water - NOT for the Gulf shakedown
@@ -48,13 +48,18 @@ watermaker_gph = 0.0             # rated output - fill in when known
 [propulsion]
 engine = "Yanmar 4JH80"
 rated_hp = 80
-fuel_capacity_gal = 200.0        # approximate, tank-vs-gauge NOT yet calibrated
-fuel_reserve_frac = 0.15         # hold this fraction in reserve for range calculations
+fuel_capacity_gal = 129.0        # tanks; ESTIMATE from dimensions, ~64 gal a side (the owner 2026-12-21, TODO-404)
+jerry_can_gal = 15.0             # range extension only: not in capacity, usable or margin (the owner 12-04)
+fuel_reserve_frac = 0.20         # hold this fraction in reserve (the owner 2026-12-09, was 0.15)
 
 [propulsion.cruise]
-speed_kn = 7.0
-burn_gph = 2.25                  # PROVISIONAL - Yanmar 4JH80 estimate at cruise
-motorsail_burn_gph = 1.6        # PROVISIONAL
+# MEASURED 2026-12-08: Day 4 NOLA→Port A, clean prop, ~2,350 RPM avg.
+# Band A (2,390 RPM): 5.6 kn / 1.64 gph / 36% load / 0.29 gal/NM
+# Band B (2,330 RPM): 5.3 kn / 1.35 gph / 28% load / 0.25 gal/NM
+# Higher-RPM cruise data needed (Port B leg).
+speed_kn = 5.5                   # MEASURED - clean prop, ~2,350 RPM (was 7.0 PROVISIONAL)
+burn_gph = 1.49                  # MEASURED - clean prop, ~2,350 RPM (was 2.25 PROVISIONAL)
+motorsail_burn_gph = 1.6        # PROVISIONAL - no motorsail data yet
 
 [performance]
 # Wind (Garmin masthead via GND 10) + STW (Airmar DST810) are both live on N2K, so the previous automation partner's
@@ -65,18 +70,18 @@ motorsail_burn_gph = 1.6        # PROVISIONAL
 # consumes the previous automation partner's output here, never derives/refines one itself. Soft-fallback: if
 # [infra.influx] enabled=false, the token/LAN isn't reachable, or the measurement has no
 # data, briefing generation silently falls back to the static file below - flip
-# infra.influx.enabled once HYLAS_INFLUX_TOKEN is a persistent env var on the ship PC.
-# 2026-10-07: set to "baseline" - The InfluxDB (the only source of the derived polar) did not
+# infra.influx.enabled once PASSAGE_INFLUX_TOKEN is a persistent env var on the ship PC.
+# 2026-10-07: set to "baseline" - the previous automation partner's InfluxDB (the only source of the derived polar) did not
 # carry over into Ship's Automation at the 10-06 cut-over, so "derived" only ever timed out and fell
 # back to this same file. Re-pointing the polar is CHECKPOINT Open 1.
 polar_source = "baseline"        # baseline | derived
 polar_file = "config/baseline.pol"   # fallback when 'derived' can't reach InfluxDB; copy of boat-automation:data/polars/baseline.pol
 fleet_target_avg_kn = 7.0        # progress average the router defends with the engine
-light_air_speed_kn = 4.5         # The skipper's rule: sail down to 4-5 kn by mood, motor below that
+light_air_speed_kn = 4.5         # the owner's rule: sail down to 4-5 kn by mood, motor below that
 hull_max_speed_kn = 9.0          # practical max (cited in the departure SOP); caps any polar cell
 reef_heel_deg = 15.0             # standing order: reef above this heel
 # Upwind planning: a leg drawn straight into the wind is analysed as motor (or motorsail
-# above ~8 kn TWS) - The skipper's rule is "just motor into it if it makes sense". The analyzer flags
+# above ~8 kn TWS) - the owner's rule is "just motor into it if it makes sense". The analyzer flags
 # the beat; the on-water call (tack vs motor) is the skipper's.
 
 [safety.thresholds]
@@ -111,21 +116,21 @@ sounder_depth_path = "environment.depth.belowTransducer"   # confirm exact path 
 # keel counts at its keel-UP draft; the keel-down draft is for open water only) and
 # the tallest air draft, not this vessel's alone.
 [[buddy_boat]]
-name = "SV Example Buddy"
-mmsi = "000000001"
-draft_ft = 14.0
+name = "SV Steel Breeze"
+mmsi = "000000001"     # call sign XXXXXXX, per MarineTraffic 2026-09-22
+draft_ft = 14.0        # keel + rudder DOWN: open-water sailing only, NOT used at ports/anchorages
 lifting_keel = true
-draft_up_ft = 8.0
+draft_up_ft = 8.0      # keel UP - ~7-8 ft, the draft for arrival, departure and anchoring
 air_draft_ft = 90.0
-telemetry = false
-notes = "Example buddy boat entry. Replace with your actual buddy boat details."
+telemetry = false      # minimally instrumented - no live data from her
+notes = "Custom 63' steel, former open-ocean racer, new deck for cruising. Lifting keel + rudder: 14 ft down / ~8 ft up - sails keel-up off the wind, so shared anchorages match Your Vessel. Much bigger/faster; racier polar, especially upwind. Experienced sailors, new to cruising. Joint planning."
 
 [shore_contact]
 # Designated shore agent for float plans. Goes into the generated float-plan
 # summary. If you version-control this file publicly, move this section to a
 # local override or gitignore the config.
-name = "Shore Contact"
-email = "shore-contact@example.com"
+name = "Pat Shore"
+email = "shore@example.com"
 
 [infra]
 # Fallback zone for briefing times when a point falls outside every zone polygon
@@ -139,20 +144,20 @@ timezone = "America/Chicago"
 # NOT the your-pi-hostname hostname (that resolves to the Tailscale addr) and NOT a
 # Traefik/TLS route. Only reachable from the boat LAN (192.168.1.0/24).
 url = "http://192.168.1.21:8086"
-org = "your-org"
-org_id = "your-org-id"
+org = "boat-auto"
+org_id = "5d68aec359124047"
 bucket = "boat"                       # shared bucket - route data uses its own measurements
-bucket_id = "your-bucket-id"
-token_env = "HYLAS_INFLUX_TOKEN"      # READ-ONLY token, runtime env only, NEVER stored here
+bucket_id = "6b50a815e71c830e"
+token_env = "PASSAGE_INFLUX_TOKEN"      # READ-ONLY token, runtime env only, NEVER stored here
 # NOTE: the token the previous automation partner issued is read-only (write -> HTTP 403). The route_forecast
-# write-back below is aspirational - it needs a separate write-scoped token or Colin
+# write-back below is aspirational - it needs a separate write-scoped token or the previous automation partner
 # to widen this one. Reading nav/wind/depth/engine history for planning works today.
 route_forecast_measurement = "route_forecast"
 read_timeout_s = 10.0
 write_timeout_s = 5.0
 local_buffer_path = "var/influx_buffer.jsonl"   # store-and-forward if a future writer lands
-# VERIFIED 2026-09-08: reader works live against 192.168.1.21:8086 with the read-only token.
-# LIVE as of 2026-09-18: HYLAS_INFLUX_TOKEN is now a persistent env var on the ship PC
+# VERIFIED 2026-09-08: reader works live against 192.168.1.21:8086 with the previous automation partner's token.
+# LIVE as of 2026-09-18: PASSAGE_INFLUX_TOKEN is now a persistent env var on the ship PC
 # and polar_baseline is wired into the briefing pipeline (service._load_polar()) -
 # `[performance] polar_source = "derived"` now actually reads the previous automation partner's live polar
 # instead of falling back to config/baseline.pol.
@@ -163,33 +168,63 @@ enabled = false
 
 [infra.signalk]
 # Ship's Automation Pi — SignalK readonly API, no auth needed for reads.
-# Re-pointed 2026-11-06 from retired hostname (CHECKPOINT Open 1).
+# Re-pointed 2026-11-06 from the previous automation partner's retired your-pi-hostname hostname (CHECKPOINT Open 1).
 url = "http://192.168.1.21:3000"
 enabled = true
 
 [infra.ops_panel]
 # The vessel-ops-panel maintenance/inventory SQLite DB (read-only). Path relative
 # to this config dir's parent (the routing project root), or absolute.
-db_path = "../mx-inv/vessel_local.db"   # moved here by the sailboat directory reorg
+db_path = "../vessel-ops/vessel_local.db"
 soon_buffer_days = 10                 # also list days-interval tasks coming due this soon after
 enabled = true
 
 [infra.papers]
 # Official document set. Files older than acquired_after, outside a "current"
 # subdir (Purchase/, Concept 2025/, FCC/, IDs/), are treated as legacy candidates.
-records_dir = "../../Papers of Record"
-extra_dirs = ["../../Insurance"]
+records_dir = "../Manuals/Official Records"
+extra_dirs = ["E:/Data/Working/Documents/sailboat/Papers of Record", "E:/Data/Working/Documents/sailboat/Insurance"]
 acquired_after = "2025-01-01"         # Your Vessel was bought spring 2025
 overrides_path = "config/papers.toml" # hand/Claude-supplied issue+expiry dates per doc
 enabled = true
 
 [infra.activecaptain]
 # Garmin ActiveCaptain Community tile-based POI data (marinas, fuel, bridges,
-# anchorages, hazards). Requires an API key from Garmin's developer program.
+# anchorages, hazards). Stage key approved 2026-11-06; production pending.
 token_env = "ACTIVECAPTAIN_API_KEY"
-env = "stage"                        # "stage" or "production"
+env = "stage"                        # switch to "production" when the prod key arrives
 cache_dir = "var/cache"              # tiles cached under <cache_dir>/activecaptain/
 tile_max_age_days = 7
 search_radius_nm = 10.0              # corridor width around each waypoint
 timeout_s = 60.0
 enabled = true
+
+[infra.sa]
+# Ship's Automation engine API on the Pi (192.168.1.21:8200). After a briefing
+# run, routing POSTs the route plan so SA can write AIS destination/ETA via
+# SignalK and show the passage on cockpit displays. Auth: mode_writer bearer
+# token — set ENGINE_SA_TOKEN on the routing host, or leave token_env empty
+# for unauthenticated (LAN-only reads are open, writes need the token).
+url = "http://192.168.1.21:8200"
+token_env = "ENGINE_SA_TOKEN"
+enabled = true
+
+[infra.charts]
+# Local chart store for offline obstacle/depth queries and OpenCPN.
+# The sync scripts (data_sync.py, enc_sync.py) populate this tree.
+charts_root = "E:\\charts"
+enc_subdir = "noaa_enc"              # ENC_ROOT lives under <charts_root>/<enc_subdir>/
+chart_data_config = "config/chart_data.toml"
+restricted_subdir = "protectedseas"      # ProtectedSeas Navigator store under <charts_root>/
+restricted_overrides = "config/restricted_overrides.toml"  # our corrections, with evidence
+enabled = true
+
+[departure_trade]
+# Departure-trade page (RT-D-25..28). The two limits only produce ADVISORY notes, never a gate.
+advisory_wind_kn = 30.0          # note when the forecast wind (gust where known) exceeds this
+advisory_seas_ft = 15.0          # note when the forecast significant wave height exceeds this
+worst_case_percentile = 90.0     # ensemble "worst case" = p90 of the members (RT-D-27)
+ensemble_models = ["ecmwf_ifs025", "gfs025"]   # Open-Meteo ensemble API: 51 and 31 members
+sweep_models = ["gfs_seamless", "ecmwf_ifs025"]
+sweep_pace_s = 0.7               # pause between forecast fetches (Open-Meteo throttles bursts)
+ensemble_cache_hours = 3.0       # ensemble runs update every 6 h

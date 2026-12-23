@@ -25,7 +25,7 @@ _OBSOLETE = [
         r"bahamastravelhealth", r"pet.?import", r"pets?_?imp", r"pet2_?imp",
         r"rabiesrecord", r"petshealthrecord", r"bahamas-pet",
         r"first ?47", r"beneteau", r"kemah", r"red fish underwater", r"\bpp0\b",
-        r"lithium-whitepaper", r"hylas51_automation", r"hylas51_sparing",
+        r"lithium-whitepaper", r"yacht51_automation", r"yacht51_sparing",
         r"dominionpower", r"aqua finance", r"^inventr?o?y", r"questions for mike",
         r"selfiewith", r"thumbtack", r"anchoringrequest", r"debitauth", r"reportinvoice",
         # blank CBP forms / applications, not the credential itself
@@ -47,7 +47,7 @@ _CLASSIFIERS: list[tuple[re.Pattern[str], DocKind]] = [
     (re.compile(r"(restricted radiotelephone|radiotelephone operator"
                 r"|fcc[_ ]?radio[_ ]?operation)", re.I), DocKind.RADIO_OPERATOR),
     (re.compile(r"epirb", re.I), DocKind.EPIRB_REGISTRATION),
-    (re.compile(r"(policy ?- ?20\d\d|insurance.?binder|concept binder|owner_name.*binder"
+    (re.compile(r"(policy ?- ?20\d\d|insurance.?binder|concept binder|owner.*binder"
                 r"|\bh0_1\b|229405)", re.I), DocKind.INSURANCE_POLICY),
     (re.compile(r"(letter[_ ]?of[_ ]?compliance|\bloc\b|surplus lines|windstorm plan"
                 r"|named storm plan|certificate of insurance)", re.I), DocKind.INSURANCE_PROOF),

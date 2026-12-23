@@ -1,5 +1,10 @@
 """GPX route ingest and the in-memory route model.
 
+Version: v2 (2026-12-02) - passage legs partition the route: every waypoint leg is
+    in exactly one of them, so a stop is a waypoint where one passage ends and the
+    next begins, not a run of legs left out (RT-F-22). Named stops set the breaks;
+    without them they are taken from the route shape.
+
 A planning route is an ordered list of waypoints (from a Garmin MFD / ActiveCaptain
 / OpenCPN GPX export) turned into a sequence of :class:`Leg` objects carrying
 great-circle distance and initial bearing, plus helpers the weather and analysis
@@ -13,14 +18,38 @@ depend on any third-party GPX library.
 from __future__ import annotations
 
 import xml.etree.ElementTree as ET
-from dataclasses import dataclass
+from bisect import bisect_left
+from collections.abc import Sequence
+from dataclasses import dataclass, replace
+from itertools import pairwise
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from .errors import RouteContentError, RouteFileError
 from .geo import great_circle_nm, initial_bearing_deg
 
+if TYPE_CHECKING:
+    from .arrival import ArrivalPlace
+
 # Two waypoints closer than this are treated as a duplicate click, not a leg.
 _MIN_LEG_NM: float = 0.02
+
+# A waypoint leg shorter than this is "short": a run of them between two longer
+# legs is read as harbor maneuvering around a stop.
+_PASSAGE_THRESHOLD_NM: float = 8.0
+
+# A turn-back: the track this far before and after a waypoint lies on itself.
+_TURNBACK_PROBES_NM: tuple[float, ...] = (0.5, 1.0, 1.5)
+_TURNBACK_TOLERANCE_NM: float = 0.25
+
+# Named stops: how far off the track one may lie, how near a turn-back must be to
+# be taken as the stop, and how near a route end it must fall to be that end.
+_STOP_MATCH_NM: float = 10.0
+_STOP_TURNBACK_NM: float = 3.0
+_STOP_END_NM: float = 3.0
+
+# A break taken from the route shape is named from a listed place this near.
+_STOP_NAME_NM: float = 15.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -46,6 +75,28 @@ class Leg:
     bearing_deg: float
     cumulative_start_nm: float
     cumulative_end_nm: float
+
+
+@dataclass(frozen=True, slots=True)
+class PassageSegment:
+    """One passage between two stops: a contiguous run of waypoint legs."""
+
+    index: int
+    from_name: str
+    to_name: str
+    from_wp: Waypoint
+    to_wp: Waypoint
+    legs: tuple[Leg, ...]
+    total_nm: float
+
+
+@dataclass(frozen=True, slots=True)
+class StopPlan:
+    """The route cut into passage legs, and how the cuts were chosen."""
+
+    segments: tuple[PassageSegment, ...]
+    named: bool = False  # True when a named stop set a break between the route ends
+    unplaced: tuple[str, ...] = ()  # named stops that set nothing, each with why
 
 
 @dataclass(frozen=True, slots=True)
@@ -84,10 +135,8 @@ class Route:
             raise ValueError(
                 f"distance {cumulative_nm} nm is outside the route (0..{self.total_nm:.1f})"
             )
-        for leg in self.legs:
-            if cumulative_nm <= leg.cumulative_end_nm + 1e-6:
-                return leg
-        return self.legs[-1]
+        i = bisect_left(self.legs, cumulative_nm - 1e-6, key=lambda lg: lg.cumulative_end_nm)
+        return self.legs[min(i, len(self.legs) - 1)]
 
     def position_at_distance(self, cumulative_nm: float) -> tuple[float, float]:
         """Interpolated (lat, lon) at a cumulative along-route distance.
@@ -105,6 +154,179 @@ class Route:
         lat = leg.start.lat + frac * (leg.end.lat - leg.start.lat)
         lon = leg.start.lon + frac * (leg.end.lon - leg.start.lon)
         return lat, lon
+
+    def distance_to_waypoint(self, index: int) -> float:
+        """Along-route distance from the start to ``waypoints[index]``."""
+        return self.legs[index - 1].cumulative_end_nm if index > 0 else 0.0
+
+    def turn_backs(self) -> list[int]:
+        """Waypoint indices where the track goes out and comes back on itself, as
+        it does into a harbour and out the same channel."""
+        reach = max(_TURNBACK_PROBES_NM)
+        found: list[tuple[int, float]] = []  # (waypoint index, widest gap)
+        for i in range(1, len(self.legs)):
+            at = self.distance_to_waypoint(i)
+            if at < reach or at + reach > self.total_nm:
+                continue
+            gap = 0.0
+            for d in _TURNBACK_PROBES_NM:
+                gap = max(gap, great_circle_nm(
+                    *self.position_at_distance(at - d), *self.position_at_distance(at + d)
+                ))
+                if gap > _TURNBACK_TOLERANCE_NM:
+                    break
+            else:
+                # Neighbouring waypoints can pass too: keep the tightest of them.
+                if found and at - self.distance_to_waypoint(found[-1][0]) <= reach:
+                    if gap < found[-1][1]:
+                        found[-1] = (i, gap)
+                else:
+                    found.append((i, gap))
+        return [i for i, _ in found]
+
+    def _shape_breaks(
+        self, threshold_nm: float, taken: Sequence[int], *, clusters: bool,
+    ) -> list[int]:
+        """Waypoint indices where the route shape says a passage ends: each
+        turn-back and, with ``clusters``, one point inside each run of two or more
+        short legs that has longer legs on both sides. None falls within
+        ``threshold_nm`` of a route end, of a break in ``taken`` or of another."""
+        n = len(self.legs)
+
+        def clear(i: int, others: list[int]) -> bool:
+            at = self.distance_to_waypoint(i)
+            return all(
+                abs(at - self.distance_to_waypoint(o)) >= threshold_nm
+                for o in (0, n, *others)
+            )
+
+        breaks: list[int] = []
+        turns = self.turn_backs()
+        for i in turns:
+            if clear(i, [*taken, *breaks]):
+                breaks.append(i)
+        if not clusters:
+            return breaks
+        first = 0
+        while first < n:
+            if self.legs[first].distance_nm >= threshold_nm:
+                first += 1
+                continue
+            last = first  # one past the run
+            while last < n and self.legs[last].distance_nm < threshold_nm:
+                last += 1
+            if first > 0 and last < n and last - first >= 2 and not any(
+                first <= i <= last for i in turns
+            ):
+                middle = (self.distance_to_waypoint(first) + self.distance_to_waypoint(last)) / 2
+                breaks.append(min(
+                    range(first, last + 1),
+                    key=lambda i: abs(self.distance_to_waypoint(i) - middle),
+                ))
+            first = last
+        return breaks
+
+    def split_at(self, breaks: Sequence[int]) -> list[PassageSegment]:
+        """Cut the route at these waypoint indices. The passage legs returned hold
+        every waypoint leg exactly once, in order; names are the waypoint names."""
+        n = len(self.legs)
+        if not n:
+            return []
+        cuts = [0, *sorted({i for i in breaks if 0 < i < n}), n]
+        segments: list[PassageSegment] = []
+        for first, last in pairwise(cuts):
+            legs = self.legs[first:last]
+            from_wp, to_wp = legs[0].start, legs[-1].end
+            segments.append(
+                PassageSegment(
+                    index=len(segments),
+                    from_name=from_wp.name,
+                    to_name=to_wp.name,
+                    from_wp=from_wp,
+                    to_wp=to_wp,
+                    legs=legs,
+                    total_nm=sum(lg.distance_nm for lg in legs),
+                )
+            )
+        return segments
+
+    def detect_stops(
+        self,
+        threshold_nm: float = _PASSAGE_THRESHOLD_NM,
+    ) -> list[PassageSegment]:
+        """Passage legs between the stops the route shape shows (see
+        :meth:`plan_stops`, which also takes named stops)."""
+        return self.split_at(self._shape_breaks(threshold_nm, (), clusters=True))
+
+    def plan_stops(
+        self,
+        places: Sequence[ArrivalPlace] = (),
+        picked: Sequence[str] = (),
+        threshold_nm: float = _PASSAGE_THRESHOLD_NM,
+    ) -> StopPlan:
+        """Cut the route into named passage legs.
+
+        Each of the *picked* stop names (picker label, place name or alternate
+        spelling) breaks the route at its closest waypoint, or at a turn-back close
+        to it. Turn-backs elsewhere still break it. Runs of short legs do only when
+        no picked stop set a break between the route ends. Other breaks and the
+        route ends are named from the nearest of *places*, else the waypoint name.
+        """
+        from .arrival import matching, nearest  # arrival imports this module
+
+        n = len(self.legs)
+        names: dict[int, str] = {}  # waypoint index -> picked stop name
+        unplaced: list[str] = []
+        turns = self.turn_backs() if picked else []
+
+        def off(place: ArrivalPlace, i: int) -> float:
+            wp = self.waypoints[i]
+            return great_circle_nm(place.lat, place.lon, wp.lat, wp.lon)
+
+        for text in picked:
+            candidates = matching(places, text)
+            if not candidates:
+                unplaced.append(f"{text} (not on the arrival list)")
+                continue
+            # A name used in two countries means the one the route goes to.
+            gap, i, place = min(
+                ((off(p, i), i, p) for p in candidates for i in range(len(self.waypoints))),
+                key=lambda hit: hit[:2],
+            )
+            if gap > _STOP_MATCH_NM:
+                unplaced.append(f"{text} (route passes {gap:.0f} NM off)")
+                continue
+            near_turns = [t for t in turns if off(place, t) <= _STOP_TURNBACK_NM]
+            if near_turns:
+                i = min(near_turns, key=lambda t: off(place, t))
+            at = self.distance_to_waypoint(i)
+            # A round trip ends where it began: the departure name goes first.
+            if at <= _STOP_END_NM:
+                i = 0
+            elif self.total_nm - at <= _STOP_END_NM:
+                i = n
+            if i in names:
+                if names[i] != place.name:
+                    unplaced.append(f"{text} (same point on the route as {names[i]})")
+                continue
+            names[i] = place.name
+
+        chosen = [i for i in names if 0 < i < n]
+        breaks = chosen + self._shape_breaks(threshold_nm, chosen, clusters=not chosen)
+
+        def name_of(i: int) -> str:
+            if i in names:
+                return names[i]
+            wp = self.waypoints[i]
+            hits = nearest(places, wp.lat, wp.lon, n=1, max_nm=_STOP_NAME_NM) if places else []
+            return hits[0][0].name if hits else wp.name
+
+        cuts = [0, *sorted(breaks), n]
+        segments = tuple(
+            replace(seg, from_name=name_of(first), to_name=name_of(last))
+            for seg, (first, last) in zip(self.split_at(breaks), pairwise(cuts), strict=True)
+        )
+        return StopPlan(segments=segments, named=bool(chosen), unplaced=tuple(unplaced))
 
     def sample_points(self, step_nm: float) -> list[tuple[float, float, float]]:
         """Evenly spaced (cumulative_nm, lat, lon) samples, endpoints included."""

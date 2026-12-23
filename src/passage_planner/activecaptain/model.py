@@ -3,9 +3,11 @@
 Purpose: Frozen dataclasses representing the POI types the routing pipeline
     cares about (marinas, fuel, bridges, hazards, anchorages) plus the
     container that ties a POI to its distance from a route waypoint.
-Version: v1 (2026-11-06)
+Version: v3 (2026-12-02) - v3: FuelInfo.diesel_price_unit (RT-F-16).
+    v2: PoiType values corrected to Garmin's (RT-F-15); v1 had
+    anchorages and hazards swapped and marina on the "unknown" bit.
 Scope: PRODUCTION
-Architecture: hylas-routing activecaptain subpackage, model layer.
+Architecture: passage-planner activecaptain subpackage, model layer.
 """
 
 from __future__ import annotations
@@ -15,19 +17,23 @@ from dataclasses import dataclass, field
 
 
 class PoiType(enum.IntEnum):
-    """ActiveCaptain marker type bitmask values (from the SDK's MarkerType enum)."""
+    """ActiveCaptain marker type bit values, as stored in the tile ``markers.poi_type``.
 
-    MARINA = 1
-    HAZARD = 2
-    ANCHORAGE = 4
-    BOAT_RAMP = 8
-    BUSINESS = 16
-    COMMUNITY = 32
-    INLET = 64
-    LOCK = 128
-    DAM = 256
-    BRIDGE = 512
-    FERRY = 1024
+    Source: ``ACDB_type_type`` in Garmin's ActiveCaptainCommunitySDK-common,
+    ``Include/Public/ACDB_pub_types.h``. Bits 4, 5 and 13 are retired there.
+    """
+
+    UNKNOWN = 1 << 0
+    ANCHORAGE = 1 << 1
+    HAZARD = 1 << 2
+    MARINA = 1 << 3
+    BOAT_RAMP = 1 << 6
+    BUSINESS = 1 << 7
+    INLET = 1 << 8
+    BRIDGE = 1 << 9
+    LOCK = 1 << 10
+    DAM = 1 << 11
+    FERRY = 1 << 12
 
 
 @dataclass(frozen=True, slots=True)
@@ -43,6 +49,7 @@ class FuelInfo:
     diesel_price: float | None = None
     gas_price: float | None = None
     currency: str = "USD"
+    diesel_price_unit: str = ""  # tile text, e.g. "per gallon" / "per liter"
     fuel_depth_ft: float | None = None
     notes: str = ""
 

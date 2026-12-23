@@ -24,7 +24,7 @@ import type {
 
 const API_BASE = `${import.meta.env.BASE_URL}api`
 const POLL_MS = 4000
-const JOB_KEY = 'hylas-research-job'
+const JOB_KEY = 'yacht-research-job'
 
 interface Props {
   /** The ports to research, one per line (from the picked stops). */

@@ -3,7 +3,15 @@
 
 Purpose: FastAPI web UI for generating passage briefings, as an alternative
     to the `passage-planner brief` CLI command.
-Version: v8 (2026-09-24) - GET /api/health (liveness for the Docker healthcheck; depends on
+Version: v12 (2026-12-05) - /api/brief returns `ais_destination`, what the route plan pushed to
+    Ship's Automation was given.
+    v11 (2026-12-02) - GET /api/restricted/near: ProtectedSeas zones around a position with
+    map geometry, for the cockpit's Anchoring screen (TODO-038 phase 4).
+    v10 (2026-12-02) - the weather dashboard is built in the background at most
+    once in 4 hours (wx_refresh.py, RT-D-17).
+    v9 (2026-12-02) - /api/brief takes `stops`, the picked stop labels one per
+    line, which break section 4 into passage legs.
+    v8 (2026-09-24) - GET /api/health (liveness for the Docker healthcheck; depends on
     nothing). v7 (2026-09-22) - GET/POST /api/papers (all DocKind rows + their override fields, one
     save writes config/papers.toml's whole [documents] table) and GET/POST /api/comms
     (config/comms.toml), for the Documents and Comms form screens (papers.py/comms.py's new
@@ -22,21 +30,23 @@ Architecture: passage-planner subsystem. Wraps passage_planner.service.run_brief
     serves frontend/dist as static files. Entry point for
     `uvicorn backend.main:app --port 8100`.
 
-Run with: uvicorn backend.main:app --reload --port 8100  (from 
+Run with: uvicorn backend.main:app --reload --port 8100  (from D:/boat/routing/)
 """
 
 from __future__ import annotations
 
+import asyncio
 import json
 import shutil
 import tempfile
 import uuid
 from dataclasses import asdict, replace
+from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Annotated, Any
 
-from fastapi import FastAPI, Form, HTTPException, UploadFile
+from fastapi import FastAPI, Form, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
@@ -46,10 +56,13 @@ from passage_planner import config as routing_config
 from passage_planner import fleet as fleet_lib
 from passage_planner.arrival import COUNTRIES, ArrivalPlaceError, load_places, nearest
 from passage_planner.comms import CommsConfig, load_comms_config, save_comms_config
+from passage_planner.departure_trade import DepartureTradeBusyError, DepartureTradeJobs
 from passage_planner.errors import ResearchUnavailableError, RoutingError
 from passage_planner.floatplan import load_crew_roster
 from passage_planner.hydro import assess_route
 from passage_planner.hydro import soundings as depth_soundings
+from passage_planner.hydro.restricted import RestrictedAreaReader
+from passage_planner.hydro.restricted_zones import DEFAULT_RADIUS_M, zones_near
 from passage_planner.logistics import (
     CHECKED_FIELD_COUNT,
     logistics_template,
@@ -62,7 +75,15 @@ from passage_planner.polar import polar_to_pol_text
 from passage_planner.research import STOP_ROLES, research_status
 from passage_planner.research_jobs import ResearchBusyError, ResearchJobs
 from passage_planner.route import Route, load_route, parse_gpx
-from passage_planner.service import BriefResult, clock_for, parse_depart, run_brief
+from passage_planner.service import (
+    BriefResult,
+    clock_for,
+    parse_depart,
+    resolve_polar,
+    run_brief,
+)
+from passage_planner.weather.model import FrontalAnalysis, SynopticGrid
+from passage_planner.wx_refresh import DashboardRefresher, DashboardUnavailable
 
 ROOT = Path(__file__).resolve().parents[1]
 CONFIG_DIR = ROOT / "config"
@@ -81,7 +102,13 @@ _RUNS: dict[str, dict[str, Path]] = {}
 # ports are also written to var/logistics/research_<id>_<port>.md.
 _RESEARCH = ResearchJobs(LOGISTICS_DIR)
 
-app = FastAPI(title="Hylas Routing — Passage Briefing")
+# Departure-trade jobs (deterministic sweep + ensemble). Results also saved under
+# var/departure_trade/; ensemble payloads cached under var/cache/.
+_TRADE = DepartureTradeJobs(
+    ROOT / "var" / "departure_trade", cache_dir=ROOT / "var" / "cache" / "ensemble"
+)
+
+app = FastAPI(title="Passage Planner — Passage Briefing")
 
 
 @app.get("/api/health")
@@ -99,8 +126,10 @@ def _brief_args(route_path: Path, out_dir: Path, **core: Any) -> SimpleNamespace
         route=route_path,
         speed=6.5,
         country=None,
+        destination=None,
         crew="Skipper,Mate",
         watch_hours=6.0,
+        stops=None,
         step_nm=15.0,
         config=CONFIG_DIR,
         out_dir=out_dir,
@@ -131,6 +160,52 @@ def _brief_args(route_path: Path, out_dir: Path, **core: Any) -> SimpleNamespace
     )
     defaults.update(core)
     return SimpleNamespace(**defaults)
+
+
+class ParkerPasteIn(BaseModel):
+    text: str
+    received: str | None = None   # ISO date/time of the email; default now
+
+
+@app.post("/api/parker")
+def paste_parker(body: ParkerPasteIn) -> dict[str, Any]:
+    """Web paste box: store one Parker email in the drop folder (same place the
+    Gmail grab writes). Returns how the text parsed so the form can say so."""
+    from passage_planner.chris_parker import parse
+    from passage_planner.parker_ingest import save_drop
+    received = None
+    if body.received:
+        try:
+            received = datetime.fromisoformat(body.received.replace("Z", "+00:00"))
+            if received.tzinfo is None:
+                received = received.replace(tzinfo=UTC)
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=400, detail="received must be an ISO date/time") from exc
+    try:
+        path = save_drop(ROOT / "var", body.text, received=received, source="paste")
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    pf = parse(body.text)
+    return {"saved": path.name, "parsed": pf.parsed, "confidence": pf.confidence,
+            "peak_wind_kn": pf.peak_wind_kn, "notes": list(pf.notes)}
+
+
+@app.get("/api/parker")
+def parker_status() -> dict[str, Any]:
+    """Newest Parker email on file: age, whether it is inside the freshness
+    window, and how it parsed. No email text is returned."""
+    from passage_planner.chris_parker import FORMAT, parse
+    from passage_planner.parker_ingest import latest
+    fresh, newest = latest(ROOT / "var", window_hours=FORMAT.freshness_window_hours)
+    if newest is None:
+        return {"latest": None, "window_hours": FORMAT.freshness_window_hours}
+    pf = parse(newest.text())
+    return {"latest": {
+        "file": newest.path.name, "received_utc": newest.received.isoformat(),
+        "source": newest.source, "age_hours": newest.age_hours(datetime.now(UTC)),
+        "fresh": fresh is not None, "parsed": pf.parsed, "confidence": pf.confidence,
+        "notes": list(pf.notes)}, "window_hours": FORMAT.freshness_window_hours}
 
 
 @app.get("/api/logistics-template")
@@ -212,7 +287,7 @@ def start_logistics_research(
 
     parsed: Route | None = None
     if route is not None and route.filename:
-        with tempfile.TemporaryDirectory(prefix="hylas-route-") as tmp:
+        with tempfile.TemporaryDirectory(prefix="yacht-route-") as tmp:
             gpx = Path(tmp) / "route.gpx"
             with gpx.open("wb") as f:
                 shutil.copyfileobj(route.file, f)
@@ -259,6 +334,74 @@ def cancel_logistics_research(job_id: str) -> dict[str, Any]:
     return {"cancelling": True}
 
 
+@app.post("/api/departure-trade")
+def start_departure_trade(
+    route: UploadFile,
+    depart: Annotated[str, Form()],
+    window_days: Annotated[float, Form()] = 5.0,
+    step_hours: Annotated[float, Form()] = 6.0,
+    fleet: Annotated[str | None, Form()] = None,
+) -> dict[str, str]:
+    """Start the departure-trade job (sweep of the window on the configured models, plus
+    ensemble spread) in the background; poll GET /api/departure-trade/{id}. 409 if one is
+    already running. A bare ``depart`` is local time at WP1, as on the briefing form."""
+    if not 0.25 <= window_days <= 10.0 or not 1.0 <= step_hours <= 24.0:
+        raise HTTPException(status_code=400, detail="window 0.25-10 days, step 1-24 hours")
+    with tempfile.TemporaryDirectory(prefix="yacht-trade-") as tmp:
+        gpx = Path(tmp) / "route.gpx"
+        with gpx.open("wb") as f:
+            shutil.copyfileobj(route.file, f)
+        try:
+            parsed = load_route(gpx)
+            app_cfg = routing_config.load(CONFIG_DIR)
+            vessel = fleet_lib.apply_fleet(app_cfg, fleet_lib.parse_ids(fleet)).vessel
+            when = parse_depart(depart, clock_for(app_cfg), parsed.waypoints[0])
+            polar = resolve_polar(app_cfg, CONFIG_DIR, lambda _msg: None)
+        except RoutingError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+    try:
+        job_id = _TRADE.start(
+            vessel, polar, parsed, when, window_days=window_days, step_hours=step_hours,
+            params={"route": parsed.name, "depart": when.isoformat(),
+                    "window_days": window_days, "step_hours": step_hours},
+        )
+    except DepartureTradeBusyError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return {"id": job_id}
+
+
+@app.get("/api/departure-trade/{job_id}")
+def get_departure_trade(job_id: str) -> dict[str, Any]:
+    snap = _TRADE.snapshot(job_id)
+    if snap is None:
+        raise HTTPException(status_code=404, detail="no such departure-trade job")
+    return snap
+
+
+@app.delete("/api/departure-trade/{job_id}")
+def cancel_departure_trade(job_id: str) -> dict[str, Any]:
+    if not _TRADE.cancel(job_id):
+        raise HTTPException(status_code=404, detail="no such departure-trade job")
+    return {"cancelling": True}
+
+
+@app.get("/api/restricted/near")
+def restricted_near(
+    lat: Annotated[float, Query(ge=-90, le=90)],
+    lon: Annotated[float, Query(ge=-180, le=180)],
+    radius_m: Annotated[float, Query(ge=5, le=1000)] = DEFAULT_RADIUS_M,
+    view_m: Annotated[float, Query(ge=200, le=10000)] = 1500.0,
+) -> dict[str, Any]:
+    """Restricted zones around a position, for the cockpit map. Advisory: no zone is not a
+    clearance. Offline - reads only the installed store; `available` false without one."""
+    charts = routing_config.load(CONFIG_DIR).vessel.infra.charts
+    if charts is None or not charts.enabled:
+        return {"available": False, "zones": [], "tier": 0, "dataset": None,
+                "note": "The chart store is not configured on this computer."}
+    return zones_near(RestrictedAreaReader(charts.restricted_root), lat, lon,
+                      radius_m=radius_m, view_m=view_m)
+
+
 @app.get("/api/arrival-places")
 def get_arrival_places() -> dict[str, Any]:
     """The arrival pick list (data/arrival_places.toml), sorted by country, island
@@ -278,7 +421,7 @@ def get_arrival_places() -> dict[str, Any]:
 def suggest_arrival_places(route: UploadFile, limit: int = 6) -> dict[str, Any]:
     """The listed places nearest where the uploaded GPX route ends (and starts), so
     the form can offer 'your route ends near ...'. Distances in NM."""
-    with tempfile.TemporaryDirectory(prefix="hylas-route-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="yacht-route-") as tmp:
         gpx = Path(tmp) / "route.gpx"
         with gpx.open("wb") as f:
             shutil.copyfileobj(route.file, f)
@@ -327,7 +470,7 @@ def depth_check(
     chart depth read (or are too shallow at the tide), what the automatic data says,
     and any depth already saved for the spot. Uses planning speed for the tide times.
     Makes the same NOAA / bathymetry calls as a briefing, so it takes a few seconds."""
-    with tempfile.TemporaryDirectory(prefix="hylas-route-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="yacht-route-") as tmp:
         gpx = Path(tmp) / "route.gpx"
         with gpx.open("wb") as f:
             shutil.copyfileobj(route.file, f)
@@ -674,8 +817,10 @@ def create_brief(
     depart: Annotated[str, Form()],
     speed: Annotated[float, Form()] = 6.5,
     country: Annotated[str | None, Form()] = None,
+    destination: Annotated[str | None, Form()] = None,
     crew: Annotated[str, Form()] = "Skipper,Mate",
     watch_hours: Annotated[float, Form()] = 6.0,
+    stops: Annotated[str | None, Form()] = None,
     logistics_markdown: Annotated[str | None, Form()] = None,
     float_plan: Annotated[bool, Form()] = False,
     float_plan_crew: Annotated[str | None, Form()] = None,
@@ -727,8 +872,10 @@ def create_brief(
         depths_file=save_extra(depths_file, "depths"),
         ciq_file=save_extra(ciq_file, "ciq"),
         comms_config=save_extra(comms_config, "comms"),
-        depart=depart, speed=speed, country=country or None, crew=crew,
+        depart=depart, speed=speed, country=country or None,
+        destination=destination or None, crew=crew,
         watch_hours=watch_hours, logistics_file=logistics_path,
+        stops=split_ports(stops) if stops else None,
         float_plan=float_plan, float_plan_crew=float_plan_crew or None,
         food_days=food_days, fleet=fleet,
     )
@@ -757,6 +904,7 @@ def create_brief(
         "eta": result.clock.label(a.eta, result.route.waypoints[-1].lat,
                                    result.route.waypoints[-1].lon),
         "warnings": result.warnings,
+        "ais_destination": result.ais_destination,
         "markdown": result.markdown,
         "files": sorted(result.paths.keys()),
     }
@@ -771,6 +919,93 @@ def download_brief_file(run_id: str, kind: str) -> FileResponse:
     if not path.exists():
         raise HTTPException(status_code=404, detail="file no longer on disk")
     return FileResponse(path, filename=path.name)
+
+
+# ---------------------------------------------------------------------------
+# Weather dashboard (hemisphere-scale 5-day interactive synoptic picture)
+# ---------------------------------------------------------------------------
+
+async def _dashboard_feeds() -> tuple[list[SynopticGrid], list[FrontalAnalysis]]:
+    import httpx
+
+    from passage_planner.weather.field import fetch_dashboard_grids
+    from passage_planner.weather.fronts import fetch_wpc_fronts
+    from passage_planner.weather.openmeteo import OpenMeteoConfig
+
+    async with httpx.AsyncClient(timeout=120.0) as client:
+        grids = await fetch_dashboard_grids(
+            config=OpenMeteoConfig(max_points_per_request=200), client=client,
+        )
+        # WPC fronts: panels 91-96 (0-60h, covers 5 days)
+        try:
+            fronts = await fetch_wpc_fronts(
+                ["91", "92", "93", "94", "95", "96"],
+                cache_dir=ROOT / "var" / "cache", client=client,
+            )
+        except Exception:
+            fronts = []
+    return grids, fronts
+
+
+def _build_dashboard() -> dict[str, Any]:
+    """Fetch and assemble one dashboard payload. Slow (about two minutes): runs in the
+    refresher's thread, never in a request."""
+
+    from passage_planner.wx_dashboard import day_data, fronts_data
+
+    grids, front_analyses = asyncio.run(_dashboard_feeds())
+
+    # Load config once for coastline + vessel position
+    cfg = routing_config.load(CONFIG_DIR)
+
+    # Coastline (heavy, but cached forever since bbox is fixed)
+    coastline: list[dict[str, Any]] = []
+    try:
+        from passage_planner.hydro.coast import coastline_for_bbox
+
+        osm_dir = (
+            cfg.charts.root / "osm_water" / "water-polygons-split-4326" if cfg.charts
+            else ROOT / "data" / "water-polygons-split-4326"
+        )
+        polys = coastline_for_bbox(osm_dir, 0.0, 55.0, -103.0, -40.0, simplify_deg=0.1)
+        if polys:
+            coastline = [
+                {"coords": [[round(lat, 2), round(lon, 2)] for lat, lon in poly]}
+                for poly in polys
+            ]
+    except Exception:
+        pass  # coastline is optional — dashboard works without it
+
+    # Vessel position: a fixed placeholder, no live feed yet
+    vessel_pos = {"lat": 30.0, "lon": -90.1}
+
+    return {
+        "generated_utc": datetime.now(UTC).isoformat(),
+        "vessel_position": vessel_pos,
+        "days": [day_data(g, i + 1) for i, g in enumerate(grids)],
+        "fronts": fronts_data(front_analyses),
+        "coastline": coastline,
+    }
+
+
+_DASHBOARD = DashboardRefresher(ROOT / "var" / "cache" / "wx_dashboard.json", _build_dashboard)
+
+
+@app.get("/api/wx-dashboard")
+def wx_dashboard() -> dict[str, Any]:
+    """Full weather dashboard payload: 5 days of pressure/wind grids with
+    pre-computed isobar contours, H/L centers, WPC fronts, Parker forecast
+    text, coastline, and vessel position. Open-Meteo is asked at most once in
+    4 hours (wx_refresh.py); every request in between gets the last good one."""
+    from passage_planner.wx_dashboard import parker_data
+
+    try:
+        result = _DASHBOARD.get()
+    except DashboardUnavailable as exc:
+        raise HTTPException(status_code=502, detail=f"Weather data unavailable: {exc}") from exc
+    # Parker text updates every 15 min, independently of the forecast
+    result["parker"] = parker_data(ROOT / "var")
+    return result
 
 
 # Serve the built React app (frontend/dist) when present, so the whole thing

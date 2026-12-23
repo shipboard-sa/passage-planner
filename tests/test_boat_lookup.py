@@ -6,19 +6,19 @@ from __future__ import annotations
 from passage_planner.boat_lookup import merge, parse_marinetraffic, parse_orc
 
 # A trimmed version of the text get_page_text would return from a real
-# MarineTraffic vessel Overview tab (see the Example Buddy lookup, 2026-09-22).
+# MarineTraffic vessel Overview tab (see the Steel Breeze lookup, 2026-09-22).
 _MARINETRAFFIC_TEXT = """
-EXAMPLE BUDDY
+STEEL BREEZE
 Pleasure Craft  MMSI: 000000001
-Pleasure Craft EXAMPLE BUDDY is currently located in the Gulf of Mexico
+Pleasure Craft STEEL BREEZE is currently located in the Gulf of Mexico
 Her length overall (LOA) is 19 meters and her width is 6 meters.
 General
-Name EXAMPLE BUDDY
+Name STEEL BREEZE
 Flag
 UNITED STATES OF AMERICA
 IMO -
 MMSI 000000001
-Call sign XYZ0000
+Call sign XXXXXXX
 AIS transponder class Class B
 """
 
@@ -47,7 +47,7 @@ twa/tws   6      8      10     12     14     16     20
 def test_marinetraffic_parses_identity_and_dimensions() -> None:
     result = parse_marinetraffic(_MARINETRAFFIC_TEXT)
     assert result.mmsi == "000000001"
-    assert result.call_sign == "XYZ0000"
+    assert result.call_sign == "XXXXXXX"
     assert result.flag == "UNITED STATES OF AMERICA"
     assert result.loa_ft is not None and round(result.loa_ft, 1) == 62.3
     assert result.beam_ft is not None and round(result.beam_ft, 1) == 19.7
@@ -60,7 +60,7 @@ def test_marinetraffic_empty_text_reports_nothing_found() -> None:
 
 
 def test_marinetraffic_missing_fields_are_reported() -> None:
-    result = parse_marinetraffic("Name EXAMPLE BUDDY\nMMSI 000000001\n")
+    result = parse_marinetraffic("Name STEEL BREEZE\nMMSI 000000001\n")
     assert result.mmsi == "000000001"
     assert any("call sign" in m for m in result.messages)
     assert any("LOA" in m for m in result.messages)
@@ -102,7 +102,7 @@ def test_merge_prefers_orc_for_dimensions_and_marinetraffic_for_identity() -> No
     orc, _ = parse_orc(_ORC_TEXT)
     combined = merge(mt, orc)
     assert combined.mmsi == "000000001"
-    assert combined.call_sign == "XYZ0000"
+    assert combined.call_sign == "XXXXXXX"
     assert combined.draft_ft == orc.draft_ft
     assert combined.displacement_lb == orc.displacement_lb
     assert combined.loa_ft == orc.loa_ft  # ORC wins over MarineTraffic when both present

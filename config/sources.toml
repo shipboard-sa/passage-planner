@@ -107,7 +107,7 @@ enabled = true
 provider = "NWS"
 endpoint = "https://tgftp.nws.noaa.gov/data/raw/fz/"
 zones = ["fzus54.klix", "fzus54.kmob", "fzus52.ktbw"]
-notes = "Coastal Waters Forecasts - New Orleans, Mobile, Tampa Bay - for the day-hop legs"
+notes = "Coastal Waters Forecasts - New Orleans, Mobile, Port B Bay - for the day-hop legs"
 
 [[weather_source]]
 id = "nws_highseas"
@@ -145,9 +145,9 @@ tier = "professional"
 enabled = false
 provider = "Marine Weather Center (Chris Parker)"
 ingest = "imap"
-imap_host_env = "HYLAS_MWXC_IMAP_HOST"
-imap_user_env = "HYLAS_MWXC_IMAP_USER"
-imap_pass_env = "HYLAS_MWXC_IMAP_PASS"
+imap_host_env = "PASSAGE_MWXC_IMAP_HOST"
+imap_user_env = "PASSAGE_MWXC_IMAP_USER"
+imap_pass_env = "PASSAGE_MWXC_IMAP_PASS"
 mailbox = "INBOX"
 sender_filter = "chris@mwxc.com"
 notes = "daily text report, acronym-heavy; retain raw verbatim; timing leads for Bahamas/Caribbean. Re-subscribe month-to-month ~2-4 wks before the Bahamas."

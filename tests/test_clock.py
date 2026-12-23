@@ -34,7 +34,7 @@ def test_default_zone_when_no_resolver() -> None:
 def test_per_position_zone_with_resolver() -> None:
     c = Clock("America/Chicago", _resolver)
     assert c.label(NOON_UTC, 30.0, -90.0) == "2026-09-12 07:00 CDT"       # New Orleans
-    assert c.label(NOON_UTC, 27.77, -82.63) == "2026-09-12 08:00 EDT"     # Tampa
+    assert c.label(NOON_UTC, 27.77, -82.63) == "2026-09-12 08:00 EDT"     # Port B
     assert c.label(NOON_UTC, 25.72, -79.30) == "2026-09-12 08:00 EDT"     # Bimini (Nassau zone)
 
 

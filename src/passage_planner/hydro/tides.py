@@ -1,5 +1,12 @@
 """NOAA CO-OPS tide predictions.
 
+Purpose: Tide stations and predictions for the passage briefing.
+Version: v2 (2026-12-23) - v2: nearest_station has a distance cap (RT-D-31).
+Scope: PRODUCTION - tide data for the briefing's depth/clearance section.
+Architecture: passage-planner hydro subpackage; called by hydro/assess.py. The cap
+    comes from config/hydro.toml (max_station_nm, default 50 NM, same as currents).
+Invocation: imported by passage_planner.hydro; used via TidesClient.
+
 The station list (~3500 tide-prediction stations) is fetched once and cached
 on disk; nearest-station is then a local great-circle search. Predictions are
 pulled per station per passage as high/low pairs and the continuous curve
@@ -15,6 +22,7 @@ from __future__ import annotations
 
 import json
 import math
+import tomllib
 from datetime import UTC, datetime, timedelta
 from itertools import pairwise
 from pathlib import Path
@@ -22,7 +30,7 @@ from typing import Any
 
 import httpx
 
-from ..errors import HydroError, HydroFetchError
+from ..errors import HydroFetchError
 from ..geo import great_circle_nm
 from .model import TideExtreme, TideStation, TideWindow
 
@@ -34,6 +42,23 @@ _DATAGETTER_URL = "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter"
 _APP = "passage-planner"
 _CACHE_MAX_AGE = timedelta(days=30)
 
+DEFAULT_MAX_STATION_NM = 50.0
+_HYDRO_CONFIG = Path(__file__).resolve().parents[3] / "config" / "hydro.toml"
+
+
+def load_max_station_nm(path: Path | None = None) -> float:
+    """Distance cap (NM) for tide and current station lookups, from config/hydro.toml.
+
+    Missing file, missing key or a bad value gives the 50 NM default.
+    """
+    try:
+        with (path or _HYDRO_CONFIG).open("rb") as fh:
+            raw = tomllib.load(fh).get("max_station_nm", DEFAULT_MAX_STATION_NM)
+        val = float(raw)
+    except (OSError, ValueError, TypeError, tomllib.TOMLDecodeError):
+        return DEFAULT_MAX_STATION_NM
+    return val if val > 0.0 else DEFAULT_MAX_STATION_NM
+
 
 class TidesClient:
     def __init__(
@@ -42,7 +67,9 @@ class TidesClient:
         cache_dir: str | Path = "var/cache",
         timeout_s: float = 20.0,
         http: httpx.Client | None = None,
+        max_station_nm: float | None = None,
     ) -> None:
+        self._max_nm = max_station_nm if max_station_nm is not None else load_max_station_nm()
         self._cache = Path(cache_dir) / "coops_stations.json"
         self._timeout = timeout_s
         self._http = http
@@ -63,8 +90,11 @@ class TidesClient:
             age = datetime.now(UTC).timestamp() - self._cache.stat().st_mtime
             if age < _CACHE_MAX_AGE.total_seconds():
                 try:
-                    self._stations = json.loads(self._cache.read_text(encoding="utf-8"))
-                    return self._stations
+                    cached: list[dict[str, Any]] = json.loads(
+                        self._cache.read_text(encoding="utf-8")
+                    )
+                    self._stations = cached
+                    return cached
                 except (OSError, ValueError):
                     pass  # fall through to refetch
 
@@ -99,15 +129,20 @@ class TidesClient:
         self._stations = stations
         return stations
 
-    def nearest_station(self, lat: float, lon: float) -> TideStation:
+    def nearest_station(self, lat: float, lon: float) -> TideStation | None:
+        """Nearest tide-prediction station within the cap, else None.
+
+        None means "no tide prediction here"; callers must never substitute a
+        farther station (RT-D-31).
+        """
         best: dict[str, Any] | None = None
         best_nm = math.inf
         for s in self._load_stations():
             d = great_circle_nm(lat, lon, s["lat"], s["lon"])
             if d < best_nm:
                 best, best_nm = s, d
-        if best is None:  # pragma: no cover - station list is non-empty by construction
-            raise HydroError("no CO-OPS stations available")
+        if best is None or best_nm > self._max_nm:
+            return None
         return TideStation(
             station_id=best["id"], name=best["name"],
             lat=best["lat"], lon=best["lon"], distance_nm=round(best_nm, 1),

@@ -58,7 +58,7 @@ def test_load_shipped_float_plan_config() -> None:
     assert static.official_number == "000000"
     assert static.vessel_type == "Cutter"
     assert "NAV-Radar" in static.equipment_aboard
-    assert static.operator_dob == date(1964, 1, 30)
+    assert static.operator_dob == date(1970, 1, 30)
 
 
 def test_float_plan_config_rejects_unknown_equipment(tmp_path: Path) -> None:
@@ -77,7 +77,7 @@ def test_load_shipped_crew_roster() -> None:
     roster = load_crew_roster(ROOT / "config" / "crew.toml")
     assert set(roster) == {"skipper", "mate"}
     assert roster["skipper"].gender == "M"
-    assert roster["mate"].dob == date(1965, 3, 31)
+    assert roster["mate"].dob == date(1970, 6, 15)
 
 
 def test_missing_crew_file_returns_empty(tmp_path: Path) -> None:
@@ -89,7 +89,7 @@ def test_missing_crew_file_returns_empty(tmp_path: Path) -> None:
 
 def test_resolve_crew_roster_lookup() -> None:
     roster = load_crew_roster(ROOT / "config" / "crew.toml")
-    crew = resolve_crew(["skipper", "mate"], roster)
+    crew = resolve_crew(["skipper", "Mate"], roster)
     assert [c.name for c in crew] == ["Jane Skipper", "Alex Mate"]
 
 
@@ -105,9 +105,9 @@ def test_resolve_crew_unknown_bare_name_keeps_just_the_name() -> None:
 
 
 def test_crew_member_age() -> None:
-    m = CrewMember(name="x", dob=date(1964, 1, 30))
-    assert m.age(date(2026, 1, 29)) == "61"   # birthday not yet reached
-    assert m.age(date(2026, 1, 30)) == "62"   # birthday today
+    m = CrewMember(name="x", dob=date(1970, 1, 30))
+    assert m.age(date(2026, 1, 29)) == "55"   # birthday not yet reached
+    assert m.age(date(2026, 1, 30)) == "56"   # birthday today
 
 
 # -- field mapping ---------------------------------------------------------
@@ -131,7 +131,7 @@ def test_build_field_values_itinerary_and_statics() -> None:
     assert "01ArriveDate" not in values          # row 01 is depart-only
     assert values["POB-01Name"] == "Jane Skipper"
     assert values["POB-02Name"] == "Alex Mate"
-    assert values["POB-01Age"] == "62"
+    assert values["POB-01Age"] == "56"
     assert values["ADD-FoodDays"] == "21"
     assert "ADD-WaterDays" in values              # vessel.water is configured
     for name in static.equipment_aboard:
@@ -175,13 +175,13 @@ def test_fill_float_plan_pdf_round_trips(tmp_path: Path) -> None:
     from pypdf import PdfReader
 
     values = {
-        "ID-VesselName": "YOUR VESSEL / Your City, ST",
+        "ID-VesselName": "Your Vessel / Poinciana, FL",
         "COM-DSCNo": "000000000",
         "ID-Type": "Cutter",
         "NAV-Radar": "/Yes",
         "01DepartDate": "09-12-26",
         "01DepartTime": "6:00 am",
-        "01DepartLocation": "Your Harbor",
+        "01DepartLocation": "Seabrook Harbor",
         "02ArriveDate": "09-12-26",
         "02ArriveTime": "1:00 pm",
         "02ArriveLocation": "30 12.000N, 89 00.000W",
@@ -193,10 +193,10 @@ def test_fill_float_plan_pdf_round_trips(tmp_path: Path) -> None:
     assert written == out and out.is_file()
 
     filled = PdfReader(out).get_fields()
-    assert filled["ID-VesselName"]["/V"] == "YOUR VESSEL / Your City, ST"
+    assert filled["ID-VesselName"]["/V"] == "Your Vessel / Poinciana, FL"
     assert filled["ID-Type"]["/V"] == "Cutter"
     assert filled["NAV-Radar"]["/V"] == "/Yes"
-    assert filled["01DepartLocation"]["/V"] == "Your Harbor"
+    assert filled["01DepartLocation"]["/V"] == "Seabrook Harbor"
 
 
 def test_fill_float_plan_pdf_rejects_unknown_field(tmp_path: Path) -> None:

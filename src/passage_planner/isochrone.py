@@ -30,12 +30,12 @@ each hop is attempted rather than a static snapshot.
 
 **What this deliberately does not do**: model set-and-drift steering (same
 choice as `analysis.py` - each hop reports achieved speed-over-ground along
-its own bearing, not a correction to a target course); consider depth or
-charted hazards (a corridor could cross the Bahamas Banks; global depth data
-is below the resolution needed to rule that out - the caller must still
-check the result in Navionics, this is a planning suggestion, not a safety
-claim); or search laterally without bound (the corridor width is a
-parameter the caller chooses, not something this module infers).
+its own bearing, not a correction to a target course); or search laterally
+without bound (the corridor width is a parameter the caller chooses, not
+something this module infers). When an ``ObstacleQuery`` is supplied, hops
+to unsafe grid points are rejected (depth / land / reef); without one, the
+caller must still check the result in Navionics — this is a planning
+suggestion, not a safety claim.
 """
 
 from __future__ import annotations
@@ -53,6 +53,7 @@ from .geo import (
     initial_bearing_deg,
     relative_wind_angle_deg,
 )
+from .hydro.obstacles import ObstacleQuery
 from .polar import Polar
 from .route import Leg, Route
 from .weather.field import Field
@@ -225,11 +226,19 @@ def _hop(
     from_ll: _LatLon,
     to_ll: _LatLon,
     depart: datetime,
+    obstacle_query: ObstacleQuery | None = None,
 ) -> SolvedHop | None:
     """The best achievable hop from ``from_ll`` to ``to_ll`` departing at
     ``depart``, or ``None`` if a foul current would make the speed-over-ground
     non-positive (the solver skips it rather than clamping, unlike
-    `analysis.py`'s fixed-route guard - see module docstring)."""
+    `analysis.py`'s fixed-route guard - see module docstring).
+    When ``obstacle_query`` is given, the destination point is checked
+    for safety; an unsafe destination rejects the hop."""
+    if obstacle_query is not None:
+        draft_ft = vessel.draft.planning_ft
+        report = obstacle_query.check(to_ll[0], to_ll[1], draft_ft)
+        if not report.safe:
+            return None
     dist = great_circle_nm(from_ll[0], from_ll[1], to_ll[0], to_ll[1])
     bearing = initial_bearing_deg(from_ll[0], from_ll[1], to_ll[0], to_ll[1])
     got = _achieved(vessel, polar, field, depart, from_ll, bearing)
@@ -248,13 +257,14 @@ def _hop(
 
 
 def _direct_fallback_hop(
-    vessel: VesselConfig, polar: Polar, field: Field, leg: Leg, depart: datetime
+    vessel: VesselConfig, polar: Polar, field: Field, leg: Leg, depart: datetime,
+    obstacle_query: ObstacleQuery | None = None,
 ) -> SolvedHop:
     """The leg's own rhumb-line hop, with the same foul-current guard
     `analysis.analyze()` uses (floor, don't skip) - used only when every
     corridor path was infeasible, so the solver always returns a leg."""
     from_ll = (leg.start.lat, leg.start.lon)
-    hop = _hop(vessel, polar, field, from_ll, (leg.end.lat, leg.end.lon), depart)
+    hop = _hop(vessel, polar, field, from_ll, (leg.end.lat, leg.end.lon), depart, obstacle_query)
     if hop is not None:
         return hop
     # Even the direct hop is foul-current-blocked: floor the speed instead of
@@ -281,6 +291,7 @@ def solve_leg(
     *,
     along_step_nm: float = 15.0,
     cross_offsets_nm: tuple[float, ...] = (-20.0, -10.0, 0.0, 10.0, 20.0),
+    obstacle_query: ObstacleQuery | None = None,
 ) -> tuple[SolvedLeg, str | None]:
     """The fastest corridor path across one leg. Returns the solved leg and,
     if every corridor path was infeasible, a warning describing the fallback
@@ -304,7 +315,7 @@ def solve_leg(
             if t0 is None:
                 continue
             for k, to_ll in enumerate(rows[i + 1]):
-                hop = _hop(vessel, polar, field, from_ll, to_ll, t0)
+                hop = _hop(vessel, polar, field, from_ll, to_ll, t0, obstacle_query)
                 if hop is None:
                     continue
                 existing = arrival[i + 1][k]
@@ -330,7 +341,7 @@ def solve_leg(
         )
         return solved, None
 
-    fallback_hop = _direct_fallback_hop(vessel, polar, field, leg, depart)
+    fallback_hop = _direct_fallback_hop(vessel, polar, field, leg, depart, obstacle_query)
     solved = SolvedLeg(
         leg_index=leg.index, hops=(fallback_hop,), depart=depart, arrive=fallback_hop.arrive,
         fallback=True,
@@ -352,6 +363,7 @@ def solve_passage(
     *,
     along_step_nm: float = 15.0,
     cross_offsets_nm: tuple[float, ...] = (-20.0, -10.0, 0.0, 10.0, 20.0),
+    obstacle_query: ObstacleQuery | None = None,
 ) -> SolvedPassage:
     """Solve every leg of ``route`` in order, chaining each leg's arrival
     into the next leg's departure - the corridor-optimized counterpart to
@@ -363,6 +375,7 @@ def solve_passage(
         solved, warning = solve_leg(
             vessel, polar, field, leg, t,
             along_step_nm=along_step_nm, cross_offsets_nm=cross_offsets_nm,
+            obstacle_query=obstacle_query,
         )
         legs.append(solved)
         if warning is not None:

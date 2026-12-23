@@ -2,9 +2,10 @@
 
 Purpose: Read markers, fuel, dockage, navigation, contact, services, and
     reviews from a tile's SQLite file using the R-tree spatial index.
-Version: v1 (2026-11-06)
+Version: v2 (2026-12-02) - diesel / gas availability and pricing unit read
+    from fuel.priceList (RT-F-16). v1 (2026-11-06)
 Scope: PRODUCTION
-Architecture: hylas-routing activecaptain subpackage, data-access layer.
+Architecture: passage-planner activecaptain subpackage, data-access layer.
     Called by client.py; never imported directly outside this subpackage.
 """
 
@@ -167,17 +168,18 @@ def _build_contact(cur: sqlite3.Cursor, marker_id: int) -> ContactInfo:
 
 def _build_fuel(cur: sqlite3.Cursor, marker_id: int) -> FuelInfo:
     row = cur.execute(
-        "SELECT dieselPrice, gasPrice, currency, volumeUnit, "
+        "SELECT dieselPrice, gasPrice, currency, priceList, "
         "yesNo, labeled, sectionNote, distanceUnit FROM fuel WHERE id=?",
         (marker_id,),
     ).fetchone()
     if not row:
         return FuelInfo()
 
-    diesel_price, gas_price, currency, _vol_unit, yn_json, lab_json, note_json, dist_unit = row
+    diesel_price, gas_price, currency, price_json, yn_json, lab_json, note_json, dist_unit = row
 
     has_diesel = False
     has_gas = False
+    diesel_unit = ""
     fuel_depth: float | None = None
     notes = ""
 
@@ -193,6 +195,17 @@ def _build_fuel(cur: sqlite3.Cursor, marker_id: int) -> FuelInfo:
                 pass
             elif "gas" in fl:
                 has_gas = val.lower() not in ("no", "unknown", "")
+
+    # Which fuels are sold, and the unit a price is quoted in, are in priceList.
+    if price_json:
+        for item in json.loads(price_json):
+            fname, val = _parse_yesno_value(cur, item)
+            sold = val.lower() == "yes"
+            if fname.lower() == "diesel":
+                has_diesel = has_diesel or sold
+                diesel_unit = _resolve_text(cur, item.get("pricingUnitTextHandle"))
+            elif fname.lower() == "gas":
+                has_gas = has_gas or sold
 
     if not has_diesel and diesel_price and diesel_price > 0:
         has_diesel = True
@@ -222,6 +235,7 @@ def _build_fuel(cur: sqlite3.Cursor, marker_id: int) -> FuelInfo:
         diesel_price=diesel_price if diesel_price else None,
         gas_price=gas_price if gas_price else None,
         currency=currency or "USD",
+        diesel_price_unit=diesel_unit,
         fuel_depth_ft=fuel_depth,
         notes=notes,
     )

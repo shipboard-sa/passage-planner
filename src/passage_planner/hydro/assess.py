@@ -4,10 +4,15 @@ per-waypoint depth / tide-gate assessment.
 Pure orchestration around :class:`TidesClient` and :class:`EncClient`. Network
 failure on one waypoint's tide pull degrades that waypoint (station/tide set to
 None) rather than failing the whole report — the briefing still renders.
+
+When an :class:`ObstacleQuery` is provided, each waypoint also gets a local
+obstacle check (land, reef, charted depth from ENC on disk, GEBCO floor).
+Missing chart data degrades to a warning — never a crash.
 """
 
 from __future__ import annotations
 
+import logging
 from datetime import UTC, datetime, timedelta
 
 from ..config import VesselConfig
@@ -21,13 +26,20 @@ from .model import (
     TideExtreme,
     WaypointHydro,
 )
+from .obstacles import ObstacleQuery, ObstacleReport
 from .tides import TidesClient, bracketing_extremes, gate_windows, tide_height
+
+log = logging.getLogger("passage_planner.hydro.assess")
 
 # How far either side of the ETA to look for a usable tide window.
 _GATE_SEARCH = timedelta(hours=6)
 # GEBCO depth (ft) at or above which a waypoint is clearly no draft concern for
 # any fleet member and needs no precise sounding.
 _DEEP_WATER_FT = 40.0
+
+
+class _NoStation(Exception):
+    """Internal: nearest_station found nothing inside the cap."""
 
 
 def assess_route(
@@ -40,6 +52,7 @@ def assess_route(
     enc: EncClient | None = None,
     bathy: BathyClient | None = None,
     use_enc: bool = True,
+    obstacle_query: ObstacleQuery | None = None,
 ) -> HydroReport:
     tides = tides or TidesClient()
     enc = enc or EncClient()
@@ -74,8 +87,13 @@ def assess_route(
         station = None
         tide_now: float | None = None
         brackets: tuple[TideExtreme, ...] = ()
+        no_prediction = False
+        ex: list[TideExtreme] = []
         try:
             station = tides.nearest_station(wp.lat, wp.lon)
+            if station is None:
+                no_prediction = True  # beyond the cap: never borrow a far station (RT-D-31)
+                raise _NoStation
             if station.station_id not in extremes_cache:
                 extremes_cache[station.station_id] = tides.extremes(
                     station.station_id, passage_start, passage_end
@@ -83,11 +101,27 @@ def assess_route(
             ex = extremes_cache[station.station_id]
             tide_now = tide_height(ex, eta)
             brackets = bracketing_extremes(ex, eta)
+        except _NoStation:
+            pass
         except HydroFetchError:
             station = station  # keep whatever we got; tide stays None
             ex = []
 
         charted = _charted_for(wp.name, wp.lat, wp.lon, supplied, enc, use_enc, deep_water)
+
+        # Local obstacle check (if chart data is installed)
+        obs_report: ObstacleReport | None = None
+        if obstacle_query is not None:
+            try:
+                obs_report = obstacle_query.check(
+                    wp.lat, wp.lon, vessel.fleet_draft_ft, ukc,
+                )
+                if obs_report.charted_depth is not None and charted is None:
+                    charted = obs_report.charted_depth
+                if obs_report.notes:
+                    log.debug("obstacle check %s: %s", wp.name, obs_report.notes)
+            except Exception as exc:
+                log.warning("obstacle check failed for %s: %s", wp.name, exc)
 
         needs_tide = charted is not None and charted.depth_ft < required_charted
         marginal = charted is not None and (
@@ -106,7 +140,7 @@ def assess_route(
             charted=charted, ocean_depth_ft=ocean_ft, deep_water=deep_water,
             required_charted_ft=required_charted,
             required_keeldown_ft=required_keeldown,
-            gate_window=window, marginal=marginal,
+            gate_window=window, marginal=marginal, no_prediction=no_prediction,
         ))
 
     return HydroReport(

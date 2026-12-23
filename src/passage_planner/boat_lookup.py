@@ -11,7 +11,7 @@ Architecture: passage-planner support module. Pure text parsing, no network
     I/O - neither source documents a stable public API (orc-data's own
     README gives no endpoint/format guarantee), so the fetch is done by a
     person's own browser (the owner's, or Claude's) and pasted in, mirroring the
-    a marine forecaster paste-in pattern (see wiki/Design-Decisions.md). Every
+    Chris Parker paste-in pattern (see wiki/Design-Decisions.md). Every
     parsed field lands in an editable form field for a person to confirm
     before Save writes anything - this module never blocks or fails loudly,
     it just reports what it could and couldn't find.

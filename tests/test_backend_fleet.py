@@ -39,8 +39,8 @@ def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
 
 def test_get_fleet_starts_from_the_vessel_toml_boats(client: TestClient) -> None:
     body = client.get("/api/fleet").json()
-    assert [b["id"] for b in body["boats"]] == ["sv_example_buddy"]
-    assert body["usual"] == ["sv_example_buddy"]
+    assert [b["id"] for b in body["boats"]] == ["sv_steel_breeze"]
+    assert body["usual"] == ["sv_steel_breeze"]
     assert body["hulls"] == ["monohull", "catamaran", "trimaran"]
     sb = body["boats"][0]
     assert sb["draft_up_ft"] == 8.0 and sb["hull"] == "monohull"
@@ -51,8 +51,8 @@ def test_add_edit_rename_and_remove_a_boat(client: TestClient, tmp_path: Path) -
     assert resp.status_code == 200
     assert (tmp_path / "config" / "fleet.json").is_file()
     ids = [b["id"] for b in resp.json()["boats"]]
-    assert ids == ["sv_example_buddy", "sv_salt_cat"]  # saved list keeps the seeded boat too
-    assert resp.json()["usual"] == ["sv_example_buddy", "sv_salt_cat"]
+    assert ids == ["sv_salt_cat", "sv_steel_breeze"]  # saved list keeps the seeded boat too
+    assert resp.json()["usual"] == ["sv_salt_cat", "sv_steel_breeze"]
 
     edited = client.put("/api/fleet", json={"boat": {**CAT, "air_draft_ft": 64.0}}).json()
     assert next(b for b in edited["boats"] if b["id"] == "sv_salt_cat")["air_draft_ft"] == 64.0
@@ -60,13 +60,13 @@ def test_add_edit_rename_and_remove_a_boat(client: TestClient, tmp_path: Path) -
     renamed = client.put(
         "/api/fleet", json={"boat": {**CAT, "name": "SV Salt Cat II"}, "replaces": "sv_salt_cat"}
     ).json()
-    assert [b["id"] for b in renamed["boats"]] == ["sv_example_buddy", "sv_salt_cat_ii"]
+    assert [b["id"] for b in renamed["boats"]] == ["sv_salt_cat_ii", "sv_steel_breeze"]
 
     gone = client.delete("/api/fleet/sv_salt_cat_ii")
     assert gone.status_code == 200 and [b["id"] for b in gone.json()["boats"]] == [
-        "sv_example_buddy"
+        "sv_steel_breeze"
     ]
-    assert client.get("/api/fleet").json()["usual"] == ["sv_example_buddy"]
+    assert client.get("/api/fleet").json()["usual"] == ["sv_steel_breeze"]
 
 
 def test_invalid_boats_are_a_400_with_a_readable_message(client: TestClient) -> None:
@@ -76,7 +76,7 @@ def test_invalid_boats_are_a_400_with_a_readable_message(client: TestClient) -> 
     missing = {"name": "SV Nothing"}
     resp = client.put("/api/fleet", json={"boat": missing})
     assert resp.status_code == 400 and "draft ft is required" in resp.json()["detail"]
-    clash = client.put("/api/fleet", json={"boat": {**CAT, "name": "SV Example Buddy"},
+    clash = client.put("/api/fleet", json={"boat": {**CAT, "name": "SV Steel Breeze"},
                                            "replaces": "sv_salt_cat"})
     assert clash.status_code == 400
 
@@ -85,10 +85,10 @@ def test_the_post_routes_the_web_form_uses_match_put_and_delete(client: TestClie
     # mx-inv's /routing proxy only forwards GET and POST, so the form uses these.
     saved = client.post("/api/fleet", json={"boat": CAT})
     assert saved.status_code == 200
-    assert [b["id"] for b in saved.json()["boats"]] == ["sv_example_buddy", "sv_salt_cat"]
+    assert [b["id"] for b in saved.json()["boats"]] == ["sv_salt_cat", "sv_steel_breeze"]
     gone = client.post("/api/fleet/sv_salt_cat/remove")
     assert gone.status_code == 200
-    assert [b["id"] for b in gone.json()["boats"]] == ["sv_example_buddy"]
+    assert [b["id"] for b in gone.json()["boats"]] == ["sv_steel_breeze"]
     assert client.post("/api/fleet/ghost/remove").status_code == 404
 
 
@@ -97,7 +97,7 @@ def test_removing_an_unknown_boat_is_a_404(client: TestClient) -> None:
 
 
 def test_removing_the_last_boat_means_travelling_alone(client: TestClient) -> None:
-    assert client.delete("/api/fleet/sv_example_buddy").status_code == 200
+    assert client.delete("/api/fleet/sv_steel_breeze").status_code == 200
     body = client.get("/api/fleet").json()
     assert body["boats"] == [] and body["usual"] == []  # the empty saved file, not the seed
 
@@ -135,7 +135,7 @@ _ORC_TEXT = "\n".join([
 ])
 _MARINETRAFFIC_TEXT = "\n".join([
     "MMSI 000000001",
-    "Call sign XYZ0000",
+    "Call sign XXXXXXX",
     "Her length overall (LOA) is 19 meters and her width is 6 meters.",
 ])
 
@@ -147,7 +147,7 @@ def test_lookup_endpoint_parses_and_merges_both_sources(client: TestClient) -> N
     assert resp.status_code == 200
     body = resp.json()
     assert body["mmsi"] == "000000001"
-    assert body["call_sign"] == "XYZ0000"
+    assert body["call_sign"] == "XXXXXXX"
     assert body["draft_ft"] is not None  # only ORC has draft
     assert body["polar_pol_text"] is not None
     assert "twa/tws" in body["polar_pol_text"]
@@ -202,7 +202,7 @@ def test_research_uses_the_chosen_fleet_and_rejects_an_unknown_boat(
     monkeypatch.setattr(backend, "_RESEARCH", FakeJobs())
     client.put("/api/fleet", json={"boat": CAT})
     assert client.post("/api/logistics-research", data={"ports": "Nassau\n"}).status_code == 200
-    assert sorted(seen["buddies"]) == ["SV Example Buddy", "SV Salt Cat"]  # usual companions
+    assert sorted(seen["buddies"]) == ["SV Salt Cat", "SV Steel Breeze"]  # usual companions
     client.post("/api/logistics-research", data={"ports": "Nassau\n", "fleet": '["sv_salt_cat"]'})
     assert seen["buddies"] == ["SV Salt Cat"]
     client.post("/api/logistics-research", data={"ports": "Nassau\n", "fleet": "[]"})

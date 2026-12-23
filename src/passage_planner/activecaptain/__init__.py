@@ -7,7 +7,7 @@ Version: v1 (2026-11-06) - initial build from the open-source SDK's API
     contracts and SQLite schema.
 Scope: PRODUCTION - feeds briefing sections 5 (bridges/hazards) and
     7 (fuel/marina/logistics) and the shore-logistics research agent.
-Architecture: hylas-routing subpackage. ``ActiveCaptainClient`` is the public
+Architecture: passage-planner subpackage. ``ActiveCaptainClient`` is the public
     entry point; the rest is internal.
 """
 

@@ -1,0 +1,99 @@
+# Purpose: our local corrections to the ProtectedSeas Navigator restricted-area data.
+# Version: v2 (2026-12-02) - v2: RO-005..RO-010 (text bans the code missed, restricted_audit.py).
+#   v1 (2026-11-19)
+# Scope: PRODUCTION - read by passage_planner.hydro.restricted_sync (derive step).
+# Architecture: this file is OUR data (in git), not CC BY material. It never edits the raw
+#   upstream files; the derived store keeps the original upstream level (`anchoring`) beside the
+#   corrected one (`anchoring_eff`), and records which override ids touched each component.
+# Invocation: after editing, run
+#   python -m passage_planner.hydro.restricted_sync --root charts/protectedseas --rederive
+#   (no network). A normal sync also re-derives automatically when this file changed.
+#
+# Every override needs `evidence` - the sentence/fact that justifies it - and a site_id or a
+# designation_prefix. Actions:
+#   drop_component      remove one polygon of a site (site_id + bbox [W,S,E,N] on its centroid)
+#   set_anchoring       set the effective anchoring level (level = allowed|prohibited|restricted|unknown|na)
+#   suppress_anchoring  effective anchoring = "suppressed": not an anchoring restriction
+# Findings referenced below are in session-notes/protectedseas-feasibility.md (section 3.5).
+
+overrides_version = 1
+
+# --- Q-4: wrong-place geometry -------------------------------------------------------------
+# AIFL1051 Terra Ceia Aquatic Preserve (Port B Bay, 27.5-27.6 N) has a second component in
+# St. Joseph Bay (29.67-29.90 N, 85.31-85.45 W), 200 NM away. Verified in the 2026-11-16 release.
+[[override]]
+id = "RO-001"
+action = "drop_component"
+site_id = "AIFL1051"
+bbox = [-85.60, 29.50, -85.20, 30.00]
+evidence = "Terra Ceia Aquatic Preserve is in Port B Bay; the St. Joseph Bay component (centroid ~29.78 N, 85.38 W) is a misplaced geometry (feasibility Q-4, dataset 2026-11-16)."
+
+# --- Q-2: Bonaire coded "allowed" against its own text -------------------------------------
+# The summary text of both sites says: "It is prohibited to anchor in the Marine Park." The
+# upstream code is "allowed". (Text also notes a small-vessel exemption: overall length under
+# 12 ft with stone anchors - not relevant to a your vessel.)
+[[override]]
+id = "RO-002"
+action = "set_anchoring"
+site_id = "AIAN16"
+level = "prohibited"
+evidence = "Bonaire National Marine Park summary: \"It is prohibited to anchor in the Marine Park.\" Upstream anchoring code is allowed (feasibility Q-2, read 2026-11-19)."
+
+[[override]]
+id = "RO-003"
+action = "set_anchoring"
+site_id = "AIAN22"
+level = "prohibited"
+evidence = "Klein Bonaire summary repeats the Bonaire Marine Park rules: \"It is prohibited to anchor in the Marine Park.\" Upstream anchoring code is allowed (feasibility Q-2, read 2026-11-19)."
+
+# --- Q-3: shellfish water-quality closures coded as anchoring-restricted --------------------
+# 73 of 384 anchoring-restricted sites are FDACS shellfish harvesting areas; the Sarasota Bay
+# summary read concerns shellfish harvest only. These are not anchoring restrictions.
+[[override]]
+id = "RO-004"
+action = "suppress_anchoring"
+designation_prefix = "Shellfish "
+evidence = "FDACS shellfish harvesting classifications govern harvest/water quality, not anchoring; the Sarasota Bay summary read concerns shellfish harvest only (feasibility Q-3)."
+
+# --- Q-2 again: found by restricted_audit.py, 2026-12-02, each summary read ------------------
+[[override]]
+id = "RO-005"
+action = "set_anchoring"
+site_id = "AIAN33"
+level = "prohibited"
+evidence = "Statia National Marine Park - Northern Reserve summary: \"Fishing and anchoring is prohibited.\" Upstream anchoring code is allowed (read 2026-12-02, dataset 2026-11-16)."
+
+[[override]]
+id = "RO-006"
+action = "set_anchoring"
+site_id = "AIAN32"
+level = "prohibited"
+evidence = "Statia National Marine Park - Southern Reserve summary: \"Fishing and anchoring is prohibited.\" Upstream anchoring code is allowed (read 2026-12-02, dataset 2026-11-16)."
+
+[[override]]
+id = "RO-007"
+action = "set_anchoring"
+site_id = "FLBSZ906"
+level = "prohibited"
+evidence = "Site name (Florida 68D-24.144, Newfound Harbor Channel): \"No Anchoring of Sailboats or Other Masted Vessels Zone\". We are a masted vessel. Upstream anchoring code is allowed (read 2026-12-02)."
+
+[[override]]
+id = "RO-008"
+action = "set_anchoring"
+site_id = "NPS14a"
+level = "prohibited"
+evidence = "Dry Tortugas Research Natural Area summary: \"Anchoring is prohibited.\" and \"All vessels must use designated mooring buoys.\" Upstream anchoring code is unknown (read 2026-12-02)."
+
+[[override]]
+id = "RO-009"
+action = "set_anchoring"
+site_id = "AIJM29"
+level = "restricted"
+evidence = "Portland Bight Protected Area summary: \"It is prohibited to anchor or moor a conveyance or vessel in any place other than a designated mooring facility or anchorage zone\". Upstream anchoring code is allowed (read 2026-12-02)."
+
+[[override]]
+id = "RO-010"
+action = "set_anchoring"
+site_id = "AIJM15"
+level = "restricted"
+evidence = "Negril Marine Park summary: \"It is prohibited to anchor or moor a conveyance or vessel in any place other than a designated mooring facility or anchorage zone\". Upstream anchoring code is allowed (read 2026-12-02)."

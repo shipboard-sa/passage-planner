@@ -40,7 +40,7 @@ state = "ST"
 zip = "00000"
 phone = "555-000-0001"
 gender = "M"
-dob = "1964-01-30"
+dob = "1970-01-30"
 plb_uin = ""
 
 [contacts]

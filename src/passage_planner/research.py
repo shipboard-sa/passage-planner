@@ -13,9 +13,8 @@ Architecture: passage-planner support module. Uses logistics.py (skeleton,
     coverage checks), config.py (vessel facts) and route.py (waypoints). A
     research_jobs.py calls research_port() once per port, sequentially, on a
     background thread; backend/main.py exposes that as /api/logistics-research.
-    The subprocess boundary is the injectable ``Runner`` (same pattern as
-    influx.py's query runner), so everything except run_subprocess() is
-    testable without Claude.
+    The subprocess boundary is the injectable ``Runner``, so everything except
+    run_subprocess() is testable without Claude.
 
 Design decisions this module encodes (see the design page for the why):
 
@@ -57,7 +56,7 @@ from .errors import ResearchOutputError, ResearchUnavailableError
 from .logistics import LOGISTICS_FIELDS, coverage_gaps, port_skeleton
 from .route import Route
 
-ENV_EXE = "HYLAS_CLAUDE_EXE"
+ENV_EXE = "PASSAGE_CLAUDE_EXE"
 ENV_TOKEN = "CLAUDE_CODE_OAUTH_TOKEN"
 # The ``error`` of a PortResult whose run was cancelled (the job registry keys on it).
 CANCELLED = "cancelled"
@@ -127,22 +126,35 @@ def _bundled_roots(env: Mapping[str, str]) -> list[Path]:
             roots.extend(
                 sorted(packages.glob("Claude_*/LocalCache/Roaming/Claude/claude-code"))
             )
+    # Newer desktop builds keep the CLI in %LOCALAPPDATA%/Claude-Data/claude_<id>/
+    # claude-code/<version>/<hash>/claude.exe (one extra folder level).
+    if local:
+        roots.extend(sorted((Path(local) / "Claude-Data").glob("claude_*/claude-code")))
+    # The NSSM service runs as LocalSystem, whose %LOCALAPPDATA% is the system profile, not
+    # the crew's: look in every user profile too (LocalSystem can read them).
+    roots.extend(sorted(_users_root(env).glob("*/AppData/Local/Claude-Data/claude_*/claude-code")))
     return roots
 
 
+def _users_root(env: Mapping[str, str]) -> Path:
+    """The folder holding the user profiles (C:/Users)."""
+    return Path(env.get("SystemDrive", "C:") + "/Users")
+
+
 def _newest_bundled(roots: list[Path]) -> Path | None:
-    """Highest-versioned ``<root>/<version>/claude.exe`` across ``roots`` (the
-    desktop app keeps one folder per installed version)."""
+    """Newest ``claude.exe`` across ``roots``, laid out ``<root>/<version>/claude.exe``
+    or ``<root>/<version>/<hash>/claude.exe``; newest = highest version folder name."""
     candidates = [
-        d
+        (_version_key(exe.relative_to(root).parts[0]), exe)
         for root in roots
         if root.is_dir()
-        for d in root.iterdir()
-        if d.is_dir() and (d / "claude.exe").is_file()
+        for pattern in ("*/claude.exe", "*/*/claude.exe")
+        for exe in root.glob(pattern)
+        if exe.is_file()
     ]
     if not candidates:
         return None
-    return max(candidates, key=lambda d: _version_key(d.name)) / "claude.exe"
+    return max(candidates, key=lambda c: c[0])[1]
 
 
 def find_claude_exe(
@@ -152,7 +164,7 @@ def find_claude_exe(
 ) -> Path | None:
     """Locate the Claude Code CLI, or ``None`` if there is none.
 
-    Order: ``HYLAS_CLAUDE_EXE`` override (must exist, else an error: a wrong
+    Order: ``PASSAGE_CLAUDE_EXE`` override (must exist, else an error: a wrong
     override should be loud, not silently ignored), then ``claude`` on PATH,
     then the newest copy bundled with the desktop app (``...\\claude-code\\
     <version>\\claude.exe``, see ``_bundled_roots`` for the two locations; the
@@ -253,6 +265,15 @@ buddy boat fits.
 drink: the boat drinks bottled water and uses the tanks for cooking and hygiene only.
 - Phone numbers, WhatsApp numbers and prices are the facts most likely to be wrong: \
 give one only when a page you read states it, and prefer the operator's own site.
+- Diving: list SSI dive centers first (divessi.com center locator), then PADI shops \
+only where no SSI shop is found; take name, address, phone and website only from the \
+shop's own page or the SSI/PADI listing, and say if the shop could not be confirmed \
+open. Note boat vs shore dives, notable sites, and anything for a visiting sailboat \
+(pickup at anchor, moorings). Write "n/a - no dive services" where there are none.
+- Ciguatera: report published advisories and the reef-predator species to avoid for \
+this place or its island group, with source and date. Never state that local fish is \
+safe to eat; if nothing is published, write "no advisory found in <sources>, <date>" \
+and advise asking local fishers.
 - Security / recent incidents is situational awareness for the skipper, not a verdict. \
 Sources: the Caribbean Safety & Security Net (thecssn.org: incident search by country \
 and keyword, and its map) covers every country in and around the Caribbean basin, \
@@ -357,7 +378,11 @@ def vessel_facts(vessel: VesselConfig, *, crew_count: int | None = None) -> str:
         f"- Air draft {vessel.air_draft.planning_ft:g} ft "
         f"({vessel.air_draft.required_clearance_ft:g} ft overhead clearance needed).",
         f"- Engine: diesel ({vessel.propulsion.engine}), "
-        f"~{vessel.propulsion.fuel_capacity_gal:g} gal fuel capacity.",
+        f"~{vessel.propulsion.fuel_capacity_gal:g} gal fuel capacity"
+        + (
+            f" in tanks, plus {vessel.propulsion.jerry_can_gal:g} gal in jerry cans."
+            if vessel.propulsion.jerry_can_gal else "."
+        ),
         "- Galley is all-electric: no propane is needed.",
     ]
     if vessel.water is not None:
@@ -727,7 +752,7 @@ def research_port(
     if workdir is not None:
         out = execute(workdir)
     else:
-        with tempfile.TemporaryDirectory(prefix="hylas-research-") as tmp:
+        with tempfile.TemporaryDirectory(prefix="yacht-research-") as tmp:
             out = execute(Path(tmp))
 
     if out.cancelled:

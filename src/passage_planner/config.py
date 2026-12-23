@@ -1,21 +1,21 @@
 """Load and validate the routing framework's configuration.
 
-Purpose: parse and validate `config/vessel.toml` + `config/sources.toml` into
-    frozen dataclasses.
-Version: v4 (2026-09-24) - env HYLAS_INFLUX_URL overrides [infra.influx] url
-    (the Docker stack reaches InfluxDB at a different address).
-    v3 (2026-09-22) - `BuddyBoat` gained `call_sign` and `polar_file`
-    (a real per-boat polar from a pasted ORC certificate, see boat_lookup.py).
+Purpose: parse and validate `config/vessel.toml` into frozen dataclasses.
+Version: v7 (2026-12-23) - [departure_trade] section (DepartureTradeConfig).
+    v6 (2026-12-04) - optional [propulsion] jerry_can_gal, diesel counted
+    as range extension only (TODO-159).
+    v5 (2026-11-06) - sources.toml retired (validated but never consumed;
+    the owner confirmed "drop it, artifact of changing times").
+    v4 (2026-09-24) - env PASSAGE_INFLUX_URL overrides [infra.influx] url.
 Scope: PRODUCTION - passage-planner's config loader, the entry point every
     CLI/web run starts from.
 Architecture: passage-planner subsystem. `load()` is the public entry point;
     `analysis.py`, `service.py` and the CLI all consume the frozen
     `AppConfig`/`VesselConfig` it returns.
 
-Two TOML files are read from a config directory:
+One TOML file is read from a config directory:
 
 * ``vessel.toml``  -> :class:`VesselConfig`  (planning inputs for one boat)
-* ``sources.toml`` -> :class:`SourceRegistry` (weather + reference data sources)
 
 The public entry point is :func:`load`. Loading is pure: it touches the
 filesystem and the process environment (for secrets named by ``*_env`` keys)
@@ -44,11 +44,6 @@ from .errors import (
 SUPPORTED_CONFIG_VERSION: Final[int] = 1
 
 VESSEL_FILENAME: Final[str] = "vessel.toml"
-SOURCES_FILENAME: Final[str] = "sources.toml"
-
-_VALID_TIERS: Final[frozenset[str]] = frozenset(
-    {"primary", "professional", "secondary"}
-)
 _VALID_POLAR_SOURCES: Final[frozenset[str]] = frozenset(
     {"baseline", "derived"}
 )
@@ -101,10 +96,18 @@ class PropulsionConfig:
     fuel_capacity_gal: float
     fuel_reserve_frac: float
     cruise: CruiseConfig
+    #: Diesel carried in jerry cans: range extension only, never part of the
+    #: tank capacity, the usable figure or the fuel margin.
+    jerry_can_gal: float = 0.0
 
     @property
     def usable_fuel_gal(self) -> float:
         return self.fuel_capacity_gal * (1.0 - self.fuel_reserve_frac)
+
+    @property
+    def jerry_can_range_nm(self) -> float:
+        """Distance under power at cruise that the jerry cans add."""
+        return self.jerry_can_gal / self.cruise.burn_gph * self.cruise.speed_kn
 
 
 @dataclass(frozen=True, slots=True)
@@ -136,6 +139,21 @@ class PerformanceConfig:
     light_air_speed_kn: float
     hull_max_speed_kn: float
     reef_heel_deg: float
+
+
+@dataclass(frozen=True, slots=True)
+class DepartureTradeConfig:
+    """Departure-trade page settings (RT-D-25..28): the advisory-note limits, the
+    ensemble "worst case" percentile, the ensemble models and request pacing. Limits
+    only ever produce advisory notes - never a gate (RT-D-26)."""
+
+    advisory_wind_kn: float = 30.0
+    advisory_seas_ft: float = 15.0
+    worst_case_percentile: float = 90.0
+    ensemble_models: tuple[str, ...] = ("ecmwf_ifs025", "gfs025")
+    sweep_models: tuple[str, ...] = ("gfs_seamless", "ecmwf_ifs025")
+    sweep_pace_s: float = 0.7
+    ensemble_cache_hours: float = 3.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -252,6 +270,45 @@ class ActiveCaptainConfig:
 
 
 @dataclass(frozen=True, slots=True)
+class SaConfig:
+    url: str
+    token_env: str
+    enabled: bool
+
+    def token(self) -> str:
+        if not self.token_env:
+            return ""
+        return os.environ.get(self.token_env, "")
+
+
+@dataclass(frozen=True, slots=True)
+class ChartsConfig:
+    charts_root: str
+    enc_subdir: str
+    chart_data_config: str
+    enabled: bool
+    restricted_subdir: str = "protectedseas"      # ProtectedSeas Navigator store (restricted.py)
+    restricted_overrides: str = "config/restricted_overrides.toml"
+    reef_subdir: str = "reef"                      # UNEP-WCMC reef polygon store (reef.py)
+
+    @property
+    def root(self) -> Path:
+        return Path(self.charts_root)
+
+    @property
+    def restricted_root(self) -> Path:
+        return self.root / self.restricted_subdir
+
+    @property
+    def reef_root(self) -> Path:
+        return self.root / self.reef_subdir
+
+    @property
+    def enc_root(self) -> Path:
+        return self.root / self.enc_subdir / "ENC_ROOT"
+
+
+@dataclass(frozen=True, slots=True)
 class InfraConfig:
     timezone: str
     influx: InfluxConfig
@@ -259,6 +316,8 @@ class InfraConfig:
     ops_panel: OpsPanelConfig | None = None
     papers: PapersConfig | None = None
     activecaptain: ActiveCaptainConfig | None = None
+    sa: SaConfig | None = None
+    charts: ChartsConfig | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -362,6 +421,7 @@ class VesselConfig:
     shore_contact: ShoreContact | None = None
     buddy_boats: tuple[BuddyBoat, ...] = ()
     mmsi: str = ""
+    departure_trade: DepartureTradeConfig = DepartureTradeConfig()
 
     @property
     def fleet_draft_ft(self) -> float:
@@ -387,92 +447,10 @@ class VesselConfig:
         return max([self.air_draft.planning_ft, *(b.air_draft_ft for b in self.buddy_boats)])
 
 
-# ---------------------------------------------------------------------------
-# Source registry
-# ---------------------------------------------------------------------------
-
-
-@dataclass(frozen=True, slots=True)
-class WeatherSource:
-    source_id: str
-    kind: str
-    tier: str
-    enabled: bool
-    provider: str
-    endpoint: str | None
-    options: dict[str, Any]
-
-    def secret_env_vars(self) -> tuple[str, ...]:
-        """Environment variable names this source needs, in declaration order."""
-        return tuple(
-            str(v)
-            for k, v in self.options.items()
-            if k.endswith("_env")
-        )
-
-    def resolve_secret(self, option_key: str) -> str:
-        """Read a secret named by ``options[option_key]`` from the environment.
-
-        Raises :class:`ConfigValidationError` if the option is absent and
-        :class:`MissingSecretError` if the named variable is unset while the
-        source is enabled.
-        """
-        if option_key not in self.options:
-            raise ConfigValidationError(
-                f"{SOURCES_FILENAME}: source {self.source_id!r} has no "
-                f"{option_key!r} option"
-            )
-        env_var = str(self.options[option_key])
-        value = os.environ.get(env_var, "")
-        if self.enabled and not value:
-            raise MissingSecretError(
-                env_var, f"weather source {self.source_id!r}"
-            )
-        return value
-
-
-@dataclass(frozen=True, slots=True)
-class DataSource:
-    source_id: str
-    kind: str
-    tier: str
-    enabled: bool
-    provider: str
-    endpoint: str | None
-    options: dict[str, Any]
-
-
-@dataclass(frozen=True, slots=True)
-class SourceRegistry:
-    weather: tuple[WeatherSource, ...]
-    data: tuple[DataSource, ...]
-
-    def weather_by_id(self, source_id: str) -> WeatherSource:
-        for src in self.weather:
-            if src.source_id == source_id:
-                return src
-        raise KeyError(source_id)
-
-    def enabled_weather(self, *, tier: str | None = None) -> tuple[WeatherSource, ...]:
-        return tuple(
-            s
-            for s in self.weather
-            if s.enabled and (tier is None or s.tier == tier)
-        )
-
-    def enabled_data(self, *, kind: str | None = None) -> tuple[DataSource, ...]:
-        return tuple(
-            s
-            for s in self.data
-            if s.enabled and (kind is None or s.kind == kind)
-        )
-
-
 @dataclass(frozen=True, slots=True)
 class AppConfig:
     config_dir: Path
     vessel: VesselConfig
-    sources: SourceRegistry
 
 
 # ---------------------------------------------------------------------------
@@ -615,12 +593,42 @@ def _parse_water(raw: dict[str, Any], fn: str) -> WaterConfig:
     )
 
 
+def _parse_departure_trade(raw: dict[str, Any], fn: str) -> DepartureTradeConfig:
+    ctx = "departure_trade"
+    d = DepartureTradeConfig()
+
+    def names(key: str, default: tuple[str, ...]) -> tuple[str, ...]:
+        val = raw.get(key, list(default))
+        if not isinstance(val, list) or not val or not all(isinstance(x, str) for x in val):
+            raise ConfigValidationError(f"{fn}: [{ctx}] '{key}' must be a non-empty list of names")
+        return tuple(val)
+
+    pct = _num(raw, "worst_case_percentile", fn, ctx, default=d.worst_case_percentile)
+    if not 50.0 <= pct <= 100.0:
+        raise ConfigValidationError(f"{fn}: [{ctx}] 'worst_case_percentile' must be 50-100")
+    return DepartureTradeConfig(
+        advisory_wind_kn=_num(raw, "advisory_wind_kn", fn, ctx,
+                              default=d.advisory_wind_kn, positive=True),
+        advisory_seas_ft=_num(raw, "advisory_seas_ft", fn, ctx,
+                              default=d.advisory_seas_ft, positive=True),
+        worst_case_percentile=pct,
+        ensemble_models=names("ensemble_models", d.ensemble_models),
+        sweep_models=names("sweep_models", d.sweep_models),
+        sweep_pace_s=_num(raw, "sweep_pace_s", fn, ctx, default=d.sweep_pace_s),
+        ensemble_cache_hours=_num(raw, "ensemble_cache_hours", fn, ctx,
+                                  default=d.ensemble_cache_hours),
+    )
+
+
 def _parse_propulsion(raw: dict[str, Any], fn: str) -> PropulsionConfig:
     ctx = "propulsion"
     engine = _str(raw, "engine", fn, ctx)
     rated_hp = _int(raw, "rated_hp", fn, ctx)
     capacity = _num(raw, "fuel_capacity_gal", fn, ctx, positive=True)
     reserve = _num(raw, "fuel_reserve_frac", fn, ctx, fraction=True)
+    jerry = _num(raw, "jerry_can_gal", fn, ctx, default=0.0)
+    if jerry < 0.0:
+        raise ConfigValidationError(f"{fn}: [{ctx}] 'jerry_can_gal' must be >= 0, got {jerry}")
 
     cctx = "propulsion.cruise"
     cruise_raw = _table(raw, "cruise", fn, ctx)
@@ -629,7 +637,7 @@ def _parse_propulsion(raw: dict[str, Any], fn: str) -> PropulsionConfig:
         burn_gph=_num(cruise_raw, "burn_gph", fn, cctx, positive=True),
         motorsail_burn_gph=_num(cruise_raw, "motorsail_burn_gph", fn, cctx, positive=True),
     )
-    return PropulsionConfig(engine, rated_hp, capacity, reserve, cruise)
+    return PropulsionConfig(engine, rated_hp, capacity, reserve, cruise, jerry)
 
 
 def _parse_performance(raw: dict[str, Any], fn: str) -> PerformanceConfig:
@@ -719,9 +727,9 @@ def _parse_infra(raw: dict[str, Any], fn: str) -> InfraConfig:
     ictx = "infra.influx"
     influx_raw = _table(raw, "influx", fn, ctx)
     influx = InfluxConfig(
-        # HYLAS_INFLUX_URL overrides the file: inside the Docker stack InfluxDB is
+        # PASSAGE_INFLUX_URL overrides the file: inside the Docker stack InfluxDB is
         # 172.18.0.40:8086 on openhab-net, not the LAN address in vessel.toml.
-        url=os.environ.get("HYLAS_INFLUX_URL", "").strip() or _str(influx_raw, "url", fn, ictx),
+        url=os.environ.get("PASSAGE_INFLUX_URL", "").strip() or _str(influx_raw, "url", fn, ictx),
         org=_str(influx_raw, "org", fn, ictx),
         bucket=_str(influx_raw, "bucket", fn, ictx),
         token_env=_str(influx_raw, "token_env", fn, ictx),
@@ -782,7 +790,33 @@ def _parse_infra(raw: dict[str, Any], fn: str) -> InfraConfig:
             enabled=bool(ac_raw.get("enabled", True)),
         )
 
-    return InfraConfig(timezone, influx, signalk, ops_panel, papers, activecaptain)
+    sa: SaConfig | None = None
+    if "sa" in raw:
+        sactx = "infra.sa"
+        sa_raw = _table(raw, "sa", fn, ctx)
+        sa = SaConfig(
+            url=_str(sa_raw, "url", fn, sactx),
+            token_env=_str(sa_raw, "token_env", fn, sactx, default=""),
+            enabled=bool(sa_raw.get("enabled", True)),
+        )
+
+    charts: ChartsConfig | None = None
+    if "charts" in raw:
+        cctx = "infra.charts"
+        ch_raw = _table(raw, "charts", fn, ctx)
+        charts = ChartsConfig(
+            charts_root=_str(ch_raw, "charts_root", fn, cctx),
+            enc_subdir=_str(ch_raw, "enc_subdir", fn, cctx, default="noaa_enc"),
+            chart_data_config=_str(ch_raw, "chart_data_config", fn, cctx,
+                                   default="config/chart_data.toml"),
+            enabled=bool(ch_raw.get("enabled", True)),
+            restricted_subdir=_str(ch_raw, "restricted_subdir", fn, cctx, default="protectedseas"),
+            restricted_overrides=_str(ch_raw, "restricted_overrides", fn, cctx,
+                                      default="config/restricted_overrides.toml"),
+            reef_subdir=_str(ch_raw, "reef_subdir", fn, cctx, default="reef"),
+        )
+
+    return InfraConfig(timezone, influx, signalk, ops_panel, papers, activecaptain, sa, charts)
 
 
 def _parse_vessel(raw: dict[str, Any]) -> VesselConfig:
@@ -859,80 +893,11 @@ def _parse_vessel(raw: dict[str, Any]) -> VesselConfig:
         shore_contact=shore_contact,
         buddy_boats=tuple(buddy_boats),
         mmsi=_str(v, "mmsi", fn, "vessel", default=""),
+        departure_trade=(
+            _parse_departure_trade(_table(raw, "departure_trade", fn, "<root>"), fn)
+            if "departure_trade" in raw else DepartureTradeConfig()
+        ),
     )
-
-
-# ---------------------------------------------------------------------------
-# Source registry parsing
-# ---------------------------------------------------------------------------
-
-_SOURCE_CORE_KEYS: Final[frozenset[str]] = frozenset(
-    {"id", "kind", "tier", "enabled", "provider", "endpoint"}
-)
-
-
-def _parse_source_common(
-    entry: dict[str, Any], fn: str, table: str, index: int
-) -> tuple[str, str, str, bool, str, str | None, dict[str, Any]]:
-    ctx = f"{table}[{index}]"
-    if not isinstance(entry, dict):
-        raise ConfigValidationError(f"{fn}: {ctx} must be a table")
-    source_id = str(_require(entry, "id", fn, ctx))
-    kind = str(_require(entry, "kind", fn, ctx))
-    tier = str(_require(entry, "tier", fn, ctx))
-    if tier not in _VALID_TIERS:
-        raise ConfigValidationError(
-            f"{fn}: {ctx} tier must be one of {sorted(_VALID_TIERS)}, got {tier!r}"
-        )
-    provider = str(_require(entry, "provider", fn, ctx))
-    enabled = bool(entry.get("enabled", False))
-    endpoint_raw = entry.get("endpoint")
-    endpoint = None if endpoint_raw is None else str(endpoint_raw)
-    options = {k: val for k, val in entry.items() if k not in _SOURCE_CORE_KEYS}
-    return source_id, kind, tier, enabled, provider, endpoint, options
-
-
-def _parse_sources(raw: dict[str, Any]) -> SourceRegistry:
-    fn = SOURCES_FILENAME
-    _check_version(raw, fn)
-
-    weather_entries = raw.get("weather_source", [])
-    data_entries = raw.get("data_source", [])
-    if not isinstance(weather_entries, list) or not isinstance(data_entries, list):
-        raise ConfigValidationError(
-            f"{fn}: 'weather_source' and 'data_source' must be arrays of tables"
-        )
-
-    seen: set[str] = set()
-    weather: list[WeatherSource] = []
-    for i, entry in enumerate(weather_entries):
-        sid, kind, tier, enabled, provider, endpoint, options = _parse_source_common(
-            entry, fn, "weather_source", i
-        )
-        if sid in seen:
-            raise ConfigValidationError(f"{fn}: duplicate source id {sid!r}")
-        seen.add(sid)
-        weather.append(
-            WeatherSource(sid, kind, tier, enabled, provider, endpoint, options)
-        )
-
-    data: list[DataSource] = []
-    for i, entry in enumerate(data_entries):
-        sid, kind, tier, enabled, provider, endpoint, options = _parse_source_common(
-            entry, fn, "data_source", i
-        )
-        if sid in seen:
-            raise ConfigValidationError(f"{fn}: duplicate source id {sid!r}")
-        seen.add(sid)
-        data.append(
-            DataSource(sid, kind, tier, enabled, provider, endpoint, options)
-        )
-
-    if not any(s.enabled and s.tier == "primary" for s in weather):
-        raise ConfigValidationError(
-            f"{fn}: at least one enabled primary-tier weather source is required"
-        )
-    return SourceRegistry(tuple(weather), tuple(data))
 
 
 # ---------------------------------------------------------------------------
@@ -945,19 +910,13 @@ def load_vessel_config(path: Path) -> VesselConfig:
     return _parse_vessel(_read_toml(path))
 
 
-def load_source_registry(path: Path) -> SourceRegistry:
-    """Load and validate a single ``sources.toml`` file."""
-    return _parse_sources(_read_toml(path))
-
-
 def load(config_dir: str | os.PathLike[str]) -> AppConfig:
     """Load the full application configuration from a directory.
 
-    ``config_dir`` must contain ``vessel.toml`` and ``sources.toml``.
+    ``config_dir`` must contain ``vessel.toml``.
     """
     directory = Path(config_dir).expanduser().resolve()
     if not directory.is_dir():
         raise ConfigFileError(f"config directory not found: {directory}")
     vessel = load_vessel_config(directory / VESSEL_FILENAME)
-    sources = load_source_registry(directory / SOURCES_FILENAME)
-    return AppConfig(config_dir=directory, vessel=vessel, sources=sources)
+    return AppConfig(config_dir=directory, vessel=vessel)

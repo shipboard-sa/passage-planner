@@ -34,7 +34,7 @@ from datetime import UTC, datetime
 
 import httpx
 
-from .errors import NoticeFetchError, NoticeParseError
+from .errors import NoticeFetchError, NoticeMaintenanceError, NoticeParseError
 from .geo import great_circle_nm
 from .route import Route
 
@@ -137,6 +137,7 @@ class NoticeReport:
     warnings: tuple[NavWarning, ...]     # every in-corridor warning, nearest first
     total_in_force: int                  # across the checked areas, before filtering
     unreachable: bool = False
+    maintenance: bool = False            # unreachable: NGA portal says it is under maintenance
 
     @property
     def hazards(self) -> tuple[NavWarning, ...]:
@@ -247,6 +248,8 @@ async def _get(client: httpx.AsyncClient, params: dict[str, str]) -> list[dict[s
         resp = await client.get(_BROADCAST_WARN_URL, params=params)
     except (httpx.TransportError, httpx.TimeoutException) as exc:
         raise NoticeFetchError(f"NGA broadcast-warn: {exc}") from exc
+    if resp.status_code == 503 and "under maintenance" in resp.text.lower():
+        raise NoticeMaintenanceError("NGA MSI portal is under maintenance (HTTP 503)")
     if resp.status_code != 200:
         raise NoticeFetchError(f"NGA broadcast-warn: HTTP {resp.status_code}")
     try:
@@ -295,6 +298,13 @@ def fetch_nav_warnings_sync(route: Route, **kwargs: object) -> NoticeReport:
 def render_notices_markdown(report: NoticeReport) -> str:
     areas = ", ".join(report.areas_checked)
     if report.unreachable:
+        if report.maintenance:
+            return (
+                f"> **PENDING** — NGA Maritime Safety Information ({areas}) is **under "
+                "maintenance** (the portal's own notice, HTTP 503), so no broadcast warnings "
+                "could be read. Check active warnings at msi.nga.mil once it is back, before "
+                "departure."
+            )
         return (
             f"> **PENDING** — NGA Maritime Safety Information ({areas}) was unreachable. "
             "Check active broadcast warnings at msi.nga.mil before departure."

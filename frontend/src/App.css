@@ -49,6 +49,14 @@ label {
   opacity: 0.8;
 }
 
+.ais-preview {
+  font-size: 13px;
+}
+
+.ais-changed {
+  font-weight: 600;
+}
+
 input,
 textarea {
   font: inherit;

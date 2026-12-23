@@ -32,7 +32,7 @@ def _touch(p: Path, when: date) -> None:
     [
         ("USCG Certificate 21 Apr 2025.pdf", DocKind.VESSEL_DOCUMENTATION),
         ("Coast_Guard_COD.pdf", DocKind.VESSEL_DOCUMENTATION),
-        ("ULS License - Ship Recreational - ABC1234.pdf", DocKind.RADIO_LICENCE),
+        ("ULS License - Ship Recreational - XXXXXXX.pdf", DocKind.RADIO_LICENCE),
         ("EPIRB_registration_Letter.pdf", DocKind.EPIRB_REGISTRATION),
         ("Policy - 2025.pdf", DocKind.INSURANCE_POLICY),
         ("letter_of_compliance.pdf", DocKind.INSURANCE_PROOF),
@@ -40,7 +40,7 @@ def _touch(p: Path, when: date) -> None:
         ("oilplacard.pdf", DocKind.MARPOL_PLACARD),
         ("float plan template.pdf", DocKind.FLOAT_PLAN_TEMPLATE),
         ("CBP DTOPS - Checkout Payment Confirmation.pdf", DocKind.CBP_DECAL),
-        ("25-034 EXAMPLE BOAT_51 Hylas_Jane Skipper_C&V.pdf", DocKind.SURVEY),
+        ("25-034 YOUR VESSEL_51 Yacht_Ed Owner_C&V.pdf", DocKind.SURVEY),
     ],
 )
 def test_classify(name: str, kind: DocKind) -> None:
@@ -50,7 +50,7 @@ def test_classify(name: str, kind: DocKind) -> None:
 @pytest.mark.parametrize(
     "name",
     ["Lee_BahamaTravelHealthVisa.pdf", "Gabby_RabiesRecord.pdf", "Pets_IMP1.pdf",
-     "Owner-Document.pdf", "SailboatData.com - FIRST 47.pdf"],
+     "Skipper-COVID_Test-03292022.pdf", "SailboatData.com - FIRST 47.pdf"],
 )
 def test_obsolete_names_are_dropped(name: str) -> None:
     assert _classify(name) is None
@@ -91,7 +91,7 @@ def test_scan_missing_dirs_raises(tmp_path: Path) -> None:
 
 def _fixture_dir(tmp_path: Path) -> Path:
     _touch(tmp_path / "Purchase" / "USCG Certificate.pdf", date(2026, 5, 1))
-    _touch(tmp_path / "FCC" / "ULS License ABC1234.pdf", date(2026, 3, 31))
+    _touch(tmp_path / "FCC" / "ULS License XXXXXXX.pdf", date(2026, 3, 31))
     _touch(tmp_path / "Insurance" / "Policy - 2025.pdf", date(2026, 6, 1))
     _touch(tmp_path / "letter_of_compliance.pdf", date(2026, 3, 20))
     _touch(tmp_path / "oilplacard.pdf", date(2024, 4, 16))       # non-lapsing, old ok

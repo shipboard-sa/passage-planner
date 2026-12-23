@@ -178,3 +178,48 @@ def test_render_unreachable() -> None:
         areas_checked=("NAVAREA IV",), warnings=(), total_in_force=0, unreachable=True,
     )
     assert "PENDING" in render_notices_markdown(report)
+
+
+MAINTENANCE_PAGE = (
+    "<html><title>Maritime Safety Information</title>MSI IS CURRENTLY UNDER MAINTENANCE "
+    "The Maritime Safety Information (MSI) Portal is currently unavailable.</html>"
+)
+
+
+def test_portal_maintenance_page_raises_the_maintenance_error() -> None:
+    from passage_planner.errors import NoticeMaintenanceError
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(503, text=MAINTENANCE_PAGE)
+
+    route = parse_gpx(FIXTURES / "nola_to_gulfport.gpx")
+
+    async def go():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
+            await fetch_nav_warnings(route, client=http)
+
+    try:
+        asyncio.run(go())
+    except NoticeMaintenanceError as exc:
+        assert "under maintenance" in str(exc)
+        assert isinstance(exc, NoticeFetchError)   # existing handlers still catch it
+        return
+    raise AssertionError("expected NoticeMaintenanceError")
+
+
+def test_render_maintenance_says_so_and_plain_unreachable_does_not() -> None:
+    from datetime import UTC, datetime
+
+    from passage_planner.notices import NoticeReport
+
+    def report(maintenance: bool) -> NoticeReport:
+        return NoticeReport(
+            route_name="x", generated=datetime.now(UTC), corridor_nm=75.0,
+            areas_checked=("NAVAREA IV", "HYDROLANT"), warnings=(), total_in_force=0,
+            unreachable=True, maintenance=maintenance,
+        )
+
+    md = render_notices_markdown(report(True))
+    assert "PENDING" in md and "under maintenance" in md and "msi.nga.mil" in md
+    plain = render_notices_markdown(report(False))
+    assert "was unreachable" in plain and "maintenance" not in plain

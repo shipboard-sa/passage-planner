@@ -6,7 +6,7 @@
  *   (lives outside src/ so tsc -b ignores it); safe to delete.
  * Architecture: The frontend has no test runner, so this runs directly under
  *   Node's built-in TypeScript support: `node checks/logisticsSections.check.ts`
- *   from  Prints a line and exits 0 when everything holds.
+ *   from D:/boat/routing/frontend/. Prints a line and exits 0 when everything holds.
  */
 import assert from 'node:assert/strict'
 import {

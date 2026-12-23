@@ -1,0 +1,87 @@
+# Purpose: Stations and models for the model-accuracy logger (gate option B, src/passage_planner/model_verify.py).
+# Version: v1 (2026-12-23)
+# Scope: PRODUCTION - read by tools/model_verify.py.
+# Architecture: routing config; every station is an NDBC id with its position from NDBC's
+#   latest_obs.txt on 2026-12-23. Forecast values are taken at the station position
+#   (Open-Meteo grid cell), observations are NDBC realtime2 wind.
+# Invocation: n/a (config) - edit and rerun `python tools/model_verify.py run`.
+
+models = ["gfs_seamless", "ecmwf_ifs025"]
+lead_days = [1, 2, 3, 5]
+
+[[station]]
+id = "42001"
+name = "Mid Gulf"
+area = "Gulf"
+lat = 25.922
+lon = -89.638
+
+[[station]]
+id = "42013"
+name = "West Florida shelf, off Port B"
+area = "Gulf"
+lat = 27.173
+lon = -82.924
+
+[[station]]
+id = "41047"
+name = "NE Bahamas offshore"
+area = "Bahamas / Atlantic"
+lat = 27.557
+lon = -71.480
+
+[[station]]
+id = "41046"
+name = "East Bahamas offshore"
+area = "Bahamas / Atlantic"
+lat = 23.840
+lon = -68.340
+
+[[station]]
+id = "SPGF1"
+name = "Settlement Point, Grand Bahama (C-MAN)"
+area = "Bahamas / Atlantic"
+lat = 26.704
+lon = -78.995
+
+[[station]]
+id = "41043"
+name = "NE of Puerto Rico offshore"
+area = "Virgin Islands / Puerto Rico"
+lat = 21.083
+lon = -64.853
+
+[[station]]
+id = "41053"
+name = "San Juan"
+area = "Virgin Islands / Puerto Rico"
+lat = 18.474
+lon = -66.099
+
+[[station]]
+id = "41056"
+name = "Vieques"
+area = "Virgin Islands / Puerto Rico"
+lat = 18.261
+lon = -65.464
+
+[[station]]
+id = "42060"
+name = "Leeward Islands (Caribbean Valley)"
+area = "Lesser Antilles"
+lat = 16.428
+lon = -63.210
+
+[[station]]
+id = "42058"
+name = "Central Caribbean"
+area = "Caribbean"
+lat = 14.114
+lon = -75.949
+
+[[station]]
+id = "42056"
+name = "Yucatan Basin"
+area = "Caribbean"
+lat = 19.820
+lon = -84.980

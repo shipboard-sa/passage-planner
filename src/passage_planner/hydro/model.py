@@ -67,6 +67,7 @@ class WaypointHydro:
     required_keeldown_ft: float         # fleet with every lifting keel DOWN + UKC
     gate_window: TideWindow | None      # when the crossing clears, if a depth is known
     marginal: bool                      # charted + tide at ETA is below required_charted_ft
+    no_prediction: bool = False         # no tide station within the cap (RT-D-31)
 
     @property
     def clearance_at_eta_ft(self) -> float | None:
@@ -82,6 +83,57 @@ class WaypointHydro:
     def needs_screenshot(self) -> bool:
         """A precise depth is missing and GEBCO can't rule out a draft problem."""
         return self.charted is None and not self.deep_water
+
+
+@dataclass(frozen=True, slots=True)
+class CurrentStation:
+    """A NOAA CO-OPS tidal-current prediction station."""
+
+    station_id: str
+    name: str
+    lat: float
+    lon: float
+    distance_nm: float
+
+    @property
+    def is_distant(self) -> bool:
+        return self.distance_nm > 25.0
+
+
+@dataclass(frozen=True, slots=True)
+class CurrentPrediction:
+    """One max-flood, max-ebb, or slack event from the CO-OPS currents API."""
+
+    time: datetime          # UTC
+    type: str               # "flood", "ebb", or "slack"
+    velocity_kn: float      # signed: positive = flood, negative = ebb, 0 = slack
+    flood_dir: int | None   # degrees true, or None when unknown
+    ebb_dir: int | None     # degrees true, or None when unknown
+    bin_number: int = 1
+    depth_ft: float | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class CurrentWindow:
+    """Tidal current state at an arrival time: bracketing events and summary."""
+
+    station: CurrentStation
+    predictions: tuple[CurrentPrediction, ...]  # the events bracketing the ETA
+    at_arrival: CurrentPrediction | None        # the event nearest the ETA
+
+    @property
+    def summary(self) -> str:
+        if self.at_arrival is None:
+            return "unknown"
+        p = self.at_arrival
+        speed = abs(p.velocity_kn)
+        if p.type == "slack":
+            return "slack water"
+        direction = ""
+        deg = p.flood_dir if p.type == "flood" else p.ebb_dir
+        if deg is not None:
+            direction = f" ({deg:03d}°T)"
+        return f"{p.type} {speed:.1f} kn{direction}"
 
 
 @dataclass(frozen=True, slots=True)

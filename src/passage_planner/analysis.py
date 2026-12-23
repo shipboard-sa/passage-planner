@@ -180,7 +180,7 @@ class PassageAnalysis:
     @property
     def peak_wind_kn(self) -> float:
         """The highest wind (gust where known, else sustained) forecast on
-        any leg - used by `sweep.py`'s tabulation and `marine_forecaster.py`'s
+        any leg - used by `sweep.py`'s tabulation and `chris_parker.py`'s
         model-vs-professional comparison, so both read this the same way."""
         if not self.legs:
             return 0.0
@@ -429,10 +429,12 @@ def analyze(
 
     passage_flags = list(hazards)
     if totals["fuel"] > usable:
+        jerry = vessel.propulsion.jerry_can_gal
+        extension = f" (jerry cans, range extension only: +{jerry:.0f} gal)" if jerry else ""
         passage_flags.insert(0, Flag(
             Severity.WARNING,
             f"projected fuel burn {totals['fuel']:.0f} gal exceeds usable "
-            f"{usable:.0f} gal - plan a fuel stop or more sailing", None))
+            f"{usable:.0f} gal - plan a fuel stop or more sailing{extension}", None))
 
     return PassageAnalysis(
         route_name=plan.route.name,

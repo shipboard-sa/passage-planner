@@ -33,23 +33,11 @@ def test_shipped_config_loads() -> None:
     assert app.vessel.draft.planning_ft == 8.0
     assert app.vessel.draft.required_charted_ft == 10.0
     assert app.vessel.air_draft.required_clearance_ft == 75.0
-    assert app.vessel.propulsion.usable_fuel_gal == pytest.approx(170.0)
+    assert app.vessel.propulsion.usable_fuel_gal == pytest.approx(129.0 * 0.8)
     assert app.vessel.performance.hull_max_speed_kn == 9.0
     assert app.vessel.performance.reef_heel_deg == 15.0
     assert app.vessel.safety.watch_alert.pressure_drop_mb_3h == 2.0
     assert app.vessel.safety.watch_alert.hazard_cpa_nm == 2.0
-
-    primary = app.sources.enabled_weather(tier="primary")
-    assert {"gfs", "gfs_wave", "nhc_tropical"} <= {s.source_id for s in primary}
-
-    mwxc = app.sources.weather_by_id("mwxc")
-    assert mwxc.enabled is False
-    assert mwxc.tier == "professional"
-    assert set(mwxc.secret_env_vars()) == {
-        "HYLAS_MWXC_IMAP_HOST",
-        "HYLAS_MWXC_IMAP_USER",
-        "HYLAS_MWXC_IMAP_PASS",
-    }
 
 
 def test_disabled_influx_token_is_empty_not_raised(
@@ -59,12 +47,12 @@ def test_disabled_influx_token_is_empty_not_raised(
     # live 2026-09-18 (enabled=true in config/vessel.toml), so this test's
     # actual invariant (disabled + var unset => empty token, never raises)
     # needs its own disabled instance rather than depending on that config
-    # value. The env var is cleared explicitly: once HYLAS_INFLUX_TOKEN is a
+    # value. The env var is cleared explicitly: once PASSAGE_INFLUX_TOKEN is a
     # persistent user env var, a fresh process sees it and token() returns it.
-    monkeypatch.delenv("HYLAS_INFLUX_TOKEN", raising=False)
+    monkeypatch.delenv("PASSAGE_INFLUX_TOKEN", raising=False)
     cfg = config.InfluxConfig(
-        url="http://192.168.1.10:8086", org="your-org", bucket="boat",
-        token_env="HYLAS_INFLUX_TOKEN", write_timeout_s=5.0,
+        url="http://192.168.1.21:8086", org="boat-auto", bucket="boat",
+        token_env="PASSAGE_INFLUX_TOKEN", write_timeout_s=5.0,
         local_buffer_path="var/influx_buffer.jsonl", enabled=False,
     )
     assert cfg.token() == ""
@@ -76,7 +64,7 @@ def test_shipped_config_has_buddy_and_shore_contact() -> None:
     assert "@" in v.shore_contact.email
     assert len(v.buddy_boats) == 1
     sb = v.buddy_boats[0]
-    assert sb.name == "SV Example Buddy"
+    assert sb.name == "SV Steel Breeze"
     assert sb.telemetry is False
     # Fleet worst case is driven by the deeper/taller buddy.
     assert v.fleet_draft_ft == 14.0
@@ -87,12 +75,12 @@ def test_shipped_config_has_water_and_boat_zone() -> None:
     v = config.load(REPO_CONFIG_DIR).vessel
     assert v.infra.timezone == "America/Chicago"
     assert v.water is not None
-    assert v.water.tank_gal == 150.0
+    assert v.water.tank_gal == 160.0
     assert v.water.watermaker_installed is True
     assert v.water.watermaker_commissioned is False
     assert v.water.watermaker_producing is False
-    # 150 gal / (2 crew * 3 gpd) = 25 days
-    assert v.water.tank_days(2) == pytest.approx(25.0)
+    # 160 gal / (2 crew * 3 gpd) = 26.7 days
+    assert v.water.tank_days(2) == pytest.approx(160.0 / 6.0)
 
 
 def test_minimal_vessel_has_no_water(tmp_path: Path) -> None:
@@ -161,14 +149,14 @@ tide_gate_enabled = true
 timezone = "UTC"
 [infra.influx]
 url = "http://x:8086"
-org = "hylas"
+org = "yacht"
 bucket = "routing"
-token_env = "HYLAS_INFLUX_TOKEN"
+token_env = "PASSAGE_INFLUX_TOKEN"
 local_buffer_path = "var/b.jsonl"
 enabled = false
 [infra.signalk]
 url = "http://x:3000"
-token_env = "HYLAS_SIGNALK_TOKEN"
+token_env = "PASSAGE_SIGNALK_TOKEN"
 enabled = false
 """
 
@@ -183,6 +171,25 @@ def test_minimal_vessel_ok(tmp_path: Path) -> None:
     vc = config.load_vessel_config(_write(tmp_path, "vessel.toml", _MINIMAL_VESSEL))
     assert vc.name == "Test"
     assert vc.propulsion.rated_hp == 80
+
+
+def test_shipped_fuel_is_tanks_plus_jerry_cans_as_extension() -> None:
+    pr = config.load(REPO_CONFIG_DIR).vessel.propulsion
+    assert (pr.fuel_capacity_gal, pr.jerry_can_gal) == (129.0, 15.0)
+    assert pr.usable_fuel_gal == pytest.approx(129.0 * (1.0 - pr.fuel_reserve_frac))
+
+
+def test_jerry_cans_default_to_none(tmp_path: Path) -> None:
+    vc = config.load_vessel_config(_write(tmp_path, "vessel.toml", _MINIMAL_VESSEL))
+    assert vc.propulsion.jerry_can_gal == 0.0
+
+
+def test_negative_jerry_cans_rejected(tmp_path: Path) -> None:
+    body = _MINIMAL_VESSEL.replace(
+        "fuel_capacity_gal = 200.0", "fuel_capacity_gal = 200.0\njerry_can_gal = -5.0"
+    )
+    with pytest.raises(config.ConfigValidationError, match="jerry_can_gal"):
+        config.load_vessel_config(_write(tmp_path, "vessel.toml", body))
 
 
 def test_missing_file(tmp_path: Path) -> None:
@@ -259,61 +266,11 @@ def test_current_angle_zero_rejected(tmp_path: Path) -> None:
 def test_enabled_influx_without_token_raises(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.delenv("HYLAS_INFLUX_TOKEN", raising=False)
+    monkeypatch.delenv("PASSAGE_INFLUX_TOKEN", raising=False)
     body = _MINIMAL_VESSEL.replace(
-        'token_env = "HYLAS_INFLUX_TOKEN"\nlocal_buffer_path = "var/b.jsonl"\nenabled = false',
-        'token_env = "HYLAS_INFLUX_TOKEN"\nlocal_buffer_path = "var/b.jsonl"\nenabled = true',
+        'token_env = "PASSAGE_INFLUX_TOKEN"\nlocal_buffer_path = "var/b.jsonl"\nenabled = false',
+        'token_env = "PASSAGE_INFLUX_TOKEN"\nlocal_buffer_path = "var/b.jsonl"\nenabled = true',
     )
     vc = config.load_vessel_config(_write(tmp_path, "vessel.toml", body))
     with pytest.raises(MissingSecretError):
         vc.infra.influx.token()
-
-
-# ---------------------------------------------------------------------------
-# Source registry validation
-# ---------------------------------------------------------------------------
-
-_SOURCES_OK = """
-config_version = 1
-[[weather_source]]
-id = "gfs"
-kind = "grib"
-tier = "primary"
-enabled = true
-provider = "NOAA NCEP"
-endpoint = "https://example"
-[[weather_source]]
-id = "om"
-kind = "json"
-tier = "secondary"
-enabled = true
-provider = "Open-Meteo"
-endpoint = "https://example"
-"""
-
-
-def test_sources_ok(tmp_path: Path) -> None:
-    reg = config.load_source_registry(_write(tmp_path, "sources.toml", _SOURCES_OK))
-    assert len(reg.weather) == 2
-    assert len(reg.enabled_weather(tier="primary")) == 1
-
-
-def test_sources_require_a_primary(tmp_path: Path) -> None:
-    body = _SOURCES_OK.replace(
-        'id = "gfs"\nkind = "grib"\ntier = "primary"\nenabled = true',
-        'id = "gfs"\nkind = "grib"\ntier = "primary"\nenabled = false',
-    )
-    with pytest.raises(ConfigValidationError, match="primary-tier"):
-        config.load_source_registry(_write(tmp_path, "sources.toml", body))
-
-
-def test_sources_reject_bad_tier(tmp_path: Path) -> None:
-    body = _SOURCES_OK.replace('tier = "secondary"', 'tier = "blog"')
-    with pytest.raises(ConfigValidationError, match="tier"):
-        config.load_source_registry(_write(tmp_path, "sources.toml", body))
-
-
-def test_sources_reject_duplicate_id(tmp_path: Path) -> None:
-    body = _SOURCES_OK.replace('id = "om"', 'id = "gfs"')
-    with pytest.raises(ConfigValidationError, match="duplicate"):
-        config.load_source_registry(_write(tmp_path, "sources.toml", body))

@@ -8,6 +8,8 @@ export interface BriefResponse {
   depart: string
   eta: string
   warnings: string[]
+  // what the route plan pushed to Ship's Automation was given (null: the push is off)
+  ais_destination: string | null
   markdown: string
   files: string[]
 }
@@ -28,6 +30,8 @@ export interface BriefFormValues {
   depart: string
   speed: string
   watch_hours: string
+  // AIS destination text typed over the suggestion ('' = use the suggestion from the arrival pick)
+  destination: string
   logisticsMarkdown: string
   floatPlan: boolean
   foodDays: string

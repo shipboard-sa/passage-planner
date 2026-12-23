@@ -2,7 +2,9 @@
 
 Purpose: Compare GFS vs ECMWF per leg and render a confidence verdict for
     briefing section 3c.
-Version: v2 (2026-09-22) - trimmed verdict wording to terse facts, no
+Version: v3 (2026-12-02) - the biggest-split line names the place the caller
+    passes (section 4 passage leg), not the waypoint-leg index (RT-F-21).
+    v2 (2026-09-22) - trimmed verdict wording to terse facts, no
     commentary.
 Scope: PRODUCTION - feeds briefing.py section 3c of passage-planner.
 Architecture: passage-planner weather submodule. render_confidence_markdown()
@@ -152,7 +154,9 @@ def fetch_forecast_comparison(
     )
 
 
-def render_confidence_markdown(cmp: ForecastComparison) -> str:
+def render_confidence_markdown(cmp: ForecastComparison, split_at: str | None = None) -> str:
+    """Section 3c text. ``split_at`` says where the worst leg is in the reader's
+    terms; ``worst_leg.leg_index`` is a waypoint-leg index and is not printed."""
     verdict = {
         "high": "**Models agree.** Leg timings below are firm.",
         "moderate": "**Some model spread.** Leg timings ±a few hours — confirm against "
@@ -173,7 +177,7 @@ def render_confidence_markdown(cmp: ForecastComparison) -> str:
         a_d = f"{w.a_dir_deg:.0f}" if w.a_dir_deg is not None else "?"
         b_d = f"{w.b_dir_deg:.0f}" if w.b_dir_deg is not None else "?"
         lines.append(
-            f"- Biggest split at **leg {w.leg_index}**: "
+            "- Biggest split" + (f" (**{split_at}**)" if split_at else "") + ": "
             f"{cmp.model_a} {a_s} kn @ {a_d}°, {cmp.model_b} {b_s} kn @ {b_d}°."
         )
     return "\n".join(lines)

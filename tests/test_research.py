@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 
 from passage_planner import config
+from passage_planner import research as _research_mod
 from passage_planner.errors import ResearchOutputError, ResearchUnavailableError
 from passage_planner.logistics import (
     CHECKED_FIELD_COUNT,
@@ -35,6 +36,13 @@ from passage_planner.research import (
     vessel_facts,
 )
 from passage_planner.route import Route, Waypoint
+
+
+@pytest.fixture(autouse=True)
+def _no_real_user_profiles(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep the CLI-lookup tests off the machine's real C:/Users (a real claude.exe lives there)."""
+    monkeypatch.setattr(_research_mod, "_users_root", lambda env: tmp_path / "no-users")
+
 
 CONFIG_DIR = Path(__file__).resolve().parents[1] / "config"
 NOW = datetime(2026, 9, 21, 15, 30, tzinfo=UTC)
@@ -216,7 +224,7 @@ def test_child_env_strips_inherited_claude_session_state_but_keeps_the_token() -
         "USE_STAGING_OAUTH": "1",
     }
     # unrelated secrets are not the child's business either
-    unrelated = {"HYLAS_INFLUX_TOKEN": "i", "GH_TOKEN": "g", "SOME_PASSWORD": "p"}
+    unrelated = {"PASSAGE_INFLUX_TOKEN": "i", "GH_TOKEN": "g", "SOME_PASSWORD": "p"}
     keep = {ENV_TOKEN: "sub-token", "PATH": "p", "SYSTEMROOT": "C:\\Windows"}
     assert child_env({**inherited, **unrelated, **keep}) == keep
 
@@ -243,7 +251,7 @@ def test_prompt_carries_boat_facts_route_and_skeleton() -> None:
     p = build_prompt("Spanish Wells", vessel=_vessel(), route=_route(), crew_count=2,
                      today=date(2026, 9, 21))
     for needle in ("2026-09-21", "Spanish Wells", "51 ft LOA", "14 ft 9 in", "8 ft",
-                   "70 ft", "all-electric", "Example Buddy", "Crew aboard: 2",
+                   "70 ft", "all-electric", "Steel Breeze", "Crew aboard: 2",
                    "Resolved as:", "### Spanish Wells"):
         assert needle in p.user, needle
     assert "WP1" in p.user and "WP3" in p.user
@@ -262,7 +270,7 @@ def test_system_prompt_carries_the_rules_the_live_runs_showed_were_needed() -> N
 
 
 def test_security_field_is_checked_and_the_prompt_frames_it_as_awareness_only() -> None:
-    # 2026-09-21: the owner asked for recent theft/incident reports (the Caribbean Safety &
+    # 2026-09-21: Skipper asked for recent theft/incident reports (the Caribbean Safety &
     # Security Net) as situational awareness. It is a real checked field, and the
     # prompt forbids calling a place safe on the strength of "no reports".
     assert "Security / recent incidents" in [label for label, _ in LOGISTICS_FIELDS]
@@ -348,7 +356,7 @@ def test_research_ok_path_and_subprocess_contract() -> None:
     assert "Research shore logistics" in req.stdin and "Spanish Wells" in req.stdin
     assert "ANTHROPIC_API_KEY" not in req.env and req.env[ENV_TOKEN] == "tok"
     assert "--bare" not in req.args and req.timeout_s == 900.0
-    assert req.cwd.name.startswith("hylas-research-")  # a throwaway dir, not the repo
+    assert req.cwd.name.startswith("yacht-research-")  # a throwaway dir, not the repo
 
 
 def test_research_runs_from_a_fresh_dir_outside_the_project(tmp_path: Path) -> None:
@@ -483,3 +491,18 @@ def test_buddy_line_carries_make_model_hull_and_the_multihull_beam_warning() -> 
     assert "beam, not her draft" in line and "4 ft draft" in line
     mono = boat_from_dict({"name": "SV Blue Mono", "draft_ft": 6, "air_draft_ft": 60})
     assert _buddy_line(mono) == "- Buddy boat SV Blue Mono: 6 ft draft, 60 ft air draft."
+
+
+def test_find_exe_new_claude_data_layout_and_other_user_profile(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The LocalSystem service finds the CLI in another user's Claude-Data folder."""
+    local = tmp_path / "Users" / "skipper" / "AppData" / "Local"
+    base = local / "Claude-Data" / "claude_x" / "claude-code"
+    exe = base / "2.1.330" / "ab" / "claude.exe"
+    exe.parent.mkdir(parents=True)
+    exe.write_bytes(b"")
+    monkeypatch.setattr(_research_mod, "_users_root", lambda env: tmp_path / "Users")
+    sysprofile = tmp_path / "sys" / "AppData" / "Local"
+    env = {"LOCALAPPDATA": str(sysprofile), "APPDATA": str(sysprofile.parent / "Roaming")}
+    assert _research_mod.find_claude_exe(env, which=lambda n: None) == exe

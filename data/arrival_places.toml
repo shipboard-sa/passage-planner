@@ -124,7 +124,7 @@ lat = 17.145
 lon = -61.7242
 kind = "anchorage"
 clearance = "Not a port of entry; clear in at English Harbour, St. John's or Parham first."
-also_known_as = ["Bird Island", "Lee Cove"]
+also_known_as = ["Bird Island", "the owner Cove"]
 sources = ["https://en.wikipedia.org/wiki/Great_Bird_Island_(Antigua_and_Barbuda)", "https://abyma.ag/yachting/ports-of-entry/"]
 verified = "2026-09-21"
 
@@ -4297,3 +4297,409 @@ clearance = "Marina and ferry harbour, not a listed CBP inspection site; clear i
 also_known_as = ["Red Hook Bay", "American Yacht Harbor"]
 sources = ["https://www.cbp.gov/travel/pleasure-boats/pleasure-boat-locations/pr-us-vi", "https://www.boatview.io/en/poi/17348/st-thomas-redhook-bay"]
 verified = "2026-09-21"
+
+# ── United States — Gulf Coast ──
+# Added 2026-11-06 for the shakedown passage (NOLA → Port B) and future Gulf Coast sailing.
+
+[[place]]
+id = "us-new-orleans"
+name = "New Orleans"
+island = "Louisiana"
+country = "United States"
+region = "Gulf Coast"
+lat = 30.0275
+lon = -90.0784
+kind = "port_of_entry"
+clearance = "CBP reporting location for vessels arriving from foreign ports. Municipal Yacht Harbor on the South Shore of Lake Pontchartrain. For domestic coastal passages, no clearance needed."
+also_known_as = ["NOLA", "South Shore Harbor", "Municipal Yacht Harbor"]
+sources = ["https://www.nola.gov/parks-and-parkways/parks/municipal-yacht-harbor/", "https://www.cbp.gov/contact/ports/new-orleans"]
+verified = "2026-11-06"
+
+[[place]]
+id = "us-gulfport"
+name = "Gulfport"
+island = "Mississippi"
+country = "United States"
+region = "Gulf Coast"
+lat = 30.3608
+lon = -89.0818
+kind = "harbour"
+clearance = "Gulfport Small Craft Harbor. No clearance needed for domestic coastal passages."
+sources = ["https://www.gulfport-ms.gov/small-craft-harbor"]
+verified = "2026-11-06"
+
+[[place]]
+id = "us-cat-island"
+name = "Cat Island"
+island = "Mississippi"
+country = "United States"
+region = "Gulf Coast"
+lat = 30.2130
+lon = -89.1030
+kind = "anchorage"
+clearance = "Uninhabited barrier island; anchor on the north side in settled weather. No facilities, no clearance."
+sources = ["https://en.wikipedia.org/wiki/Cat_Island_(Mississippi)"]
+verified = "2026-11-06"
+
+[[place]]
+id = "us-ship-island"
+name = "Ship Island"
+island = "Mississippi"
+country = "United States"
+region = "Gulf Coast"
+lat = 30.2090
+lon = -88.9480
+kind = "anchorage"
+clearance = "Barrier island in Gulf Islands National Seashore; anchor on the north side. NPS ferry dock, beach, Fort Massachusetts. No clearance facilities."
+also_known_as = ["West Ship Island"]
+sources = ["https://www.nps.gov/guis/planyourvisit/ship-island.htm"]
+verified = "2026-11-06"
+
+[[place]]
+id = "us-dauphin-island"
+name = "Dauphin Island"
+island = "Alabama"
+country = "United States"
+region = "Gulf Coast"
+lat = 30.2500
+lon = -88.0770
+kind = "harbour"
+clearance = "Dauphin Island Marina at the west end of Mobile Bay. No clearance needed for domestic coastal passages."
+also_known_as = ["Dauphin Island Marina"]
+sources = ["https://dauphinisland.org/"]
+verified = "2026-11-06"
+
+[[place]]
+id = "us-mobile"
+name = "Mobile"
+island = "Alabama"
+country = "United States"
+region = "Gulf Coast"
+lat = 30.5785
+lon = -88.0745
+kind = "port_of_entry"
+clearance = "CBP reporting location. Dog River Marina area on the west shore of Mobile Bay. For domestic coastal passages, no clearance needed."
+also_known_as = ["Dog River", "Mobile Bay"]
+sources = ["https://www.cbp.gov/contact/ports/mobile"]
+verified = "2026-11-06"
+
+[[place]]
+id = "us-pensacola"
+name = "Port A"
+island = "Florida"
+country = "United States"
+region = "Gulf Coast"
+lat = 30.4040
+lon = -87.2100
+kind = "port_of_entry"
+clearance = "CBP reporting location. Palafox Pier and downtown waterfront marinas in Port A Bay. For domestic coastal passages, no clearance needed."
+also_known_as = ["Port A Bay", "Palafox Pier"]
+sources = ["https://www.visitpensacola.com/", "https://www.cbp.gov/contact/ports/pensacola"]
+verified = "2026-11-06"
+
+[[place]]
+id = "us-destin"
+name = "Destin"
+island = "Florida"
+country = "United States"
+region = "Gulf Coast"
+lat = 30.3930
+lon = -86.5100
+kind = "harbour"
+clearance = "East Pass inlet to Destin Harbor and Choctawhatchee Bay. Multiple marinas. No clearance needed for domestic coastal passages."
+also_known_as = ["East Pass", "Destin Harbor"]
+sources = ["https://www.cityofdestin.com/"]
+verified = "2026-11-06"
+
+[[place]]
+id = "us-panama-city"
+name = "Panama City"
+island = "Florida"
+country = "United States"
+region = "Gulf Coast"
+lat = 30.1520
+lon = -85.6670
+kind = "harbour"
+clearance = "St. Andrew Bay. Multiple marinas in Panama City and Panama City Beach. No clearance needed for domestic coastal passages."
+also_known_as = ["St. Andrew Bay", "Panama City Beach"]
+sources = ["https://www.panamacity.gov/"]
+verified = "2026-11-06"
+
+[[place]]
+id = "us-port-st-joe"
+name = "Port St. Joe"
+island = "Florida"
+country = "United States"
+region = "Gulf Coast"
+lat = 29.8000
+lon = -85.3590
+kind = "harbour"
+clearance = "St. Joseph Bay. Protected anchorage and marina. No clearance needed for domestic coastal passages."
+also_known_as = ["St. Joseph Bay", "St Joe"]
+sources = ["https://www.visitgulf.com/port-st-joe"]
+verified = "2026-11-06"
+
+[[place]]
+id = "us-apalachicola"
+name = "Apalachicola"
+island = "Florida"
+country = "United States"
+region = "Gulf Coast"
+lat = 29.7270
+lon = -84.9810
+kind = "harbour"
+clearance = "Historic waterfront on Apalachicola Bay. Scipio Creek Marina. No clearance needed for domestic coastal passages."
+also_known_as = ["Scipio Creek"]
+sources = ["https://www.cityofapalachicola.com/"]
+verified = "2026-11-06"
+
+[[place]]
+id = "us-carrabelle"
+name = "Carrabelle"
+island = "Florida"
+country = "United States"
+region = "Gulf Coast"
+lat = 29.8530
+lon = -84.6650
+kind = "harbour"
+clearance = "C-Quarters Marina and Carrabelle Boat Club. Common departure point for Big Bend crossing to Tarpon Springs or Clearwater. No clearance needed for domestic coastal passages."
+also_known_as = ["Carrabelle River"]
+sources = ["https://www.carrabelle.org/"]
+verified = "2026-11-06"
+
+[[place]]
+id = "us-cedar-key"
+name = "Cedar Key"
+island = "Florida"
+country = "United States"
+region = "Gulf Coast"
+lat = 29.1350
+lon = -83.0320
+kind = "harbour"
+clearance = "Small harbour in the Cedar Keys. Shallow approach — check tide and draft. No clearance needed for domestic coastal passages."
+sources = ["https://www.cedarkey.org/"]
+verified = "2026-11-06"
+
+[[place]]
+id = "us-tarpon-springs"
+name = "Tarpon Springs"
+island = "Florida"
+country = "United States"
+region = "Gulf Coast"
+lat = 28.1530
+lon = -82.7600
+kind = "harbour"
+clearance = "Sponge Docks area and Anclote River. Common landfall after Big Bend crossing. No clearance needed for domestic coastal passages."
+also_known_as = ["Anclote River", "Sponge Docks"]
+sources = ["https://www.ctsfl.us/"]
+verified = "2026-11-06"
+
+[[place]]
+id = "us-clearwater"
+name = "Clearwater"
+island = "Florida"
+country = "United States"
+region = "Gulf Coast"
+lat = 27.9780
+lon = -82.8260
+kind = "harbour"
+clearance = "Clearwater Municipal Marina on Clearwater Harbor, inside the ICW. No clearance needed for domestic coastal passages."
+also_known_as = ["Clearwater Beach"]
+sources = ["https://www.myclearwater.com/"]
+verified = "2026-11-06"
+
+[[place]]
+id = "us-st-petersburg"
+name = "St. Petersburg"
+island = "Florida"
+country = "United States"
+region = "Gulf Coast"
+lat = 27.7670
+lon = -82.6320
+kind = "harbour"
+clearance = "St. Pete Municipal Marina on Port B Bay. Full-service marina and downtown waterfront. No clearance needed for domestic coastal passages."
+also_known_as = ["St. Pete", "Port B"]
+sources = ["https://www.stpete.org/"]
+verified = "2026-11-06"
+
+[[place]]
+id = "us-tampa"
+name = "Port B"
+island = "Florida"
+country = "United States"
+region = "Gulf Coast"
+lat = 27.9420
+lon = -82.4530
+kind = "port_of_entry"
+clearance = "CBP reporting location. Port B Bay marinas — Harbour Island, Davis Islands, Westshore. For domestic coastal passages, no clearance needed."
+also_known_as = ["Port B Bay"]
+sources = ["https://www.tampaport.com/", "https://www.cbp.gov/contact/ports/tampa"]
+verified = "2026-11-06"
+
+[[place]]
+id = "us-boca-grande"
+name = "Boca Grande"
+island = "Gasparilla Island"
+country = "United States"
+region = "Gulf Coast"
+lat = 26.7219
+lon = -82.2083
+kind = "anchorage"
+clearance = "Domestic stop; no clearance needed. Anchorage off the town or in Charlotte Harbor. Fuel and provisioning ashore."
+also_known_as = ["Gasparilla Island", "Charlotte Harbor"]
+sources = ["https://www.activecaptain.com/"]
+verified = "2026-11-26"
+
+[[place]]
+id = "us-dry-tortugas"
+name = "Dry Tortugas"
+island = "Garden Key"
+country = "United States"
+region = "Florida Keys"
+lat = 24.6286
+lon = -82.8732
+kind = "anchorage"
+clearance = "National park anchorage; no CBP. Advance permit for overnight anchoring. No fuel or provisioning — carry everything."
+also_known_as = ["Fort Jefferson", "Garden Key"]
+sources = ["https://www.nps.gov/drto/index.htm"]
+verified = "2026-11-26"
+
+[[place]]
+id = "us-key-west"
+name = "Key West"
+island = "Key West"
+country = "United States"
+region = "Florida Keys"
+lat = 24.5551
+lon = -81.7800
+kind = "port_of_entry"
+clearance = "CBP at Trumbo Point or Key West Bight. Full services, fuel, provisioning, haul-out."
+also_known_as = ["Key West Bight"]
+sources = ["https://www.cbp.gov/contact/ports/key-west"]
+verified = "2026-11-26"
+
+[[place]]
+id = "us-marathon"
+name = "Marathon"
+island = "Vaca Key"
+country = "United States"
+region = "Florida Keys"
+lat = 24.7136
+lon = -81.0984
+kind = "harbour"
+clearance = "Domestic stop. Boot Key Harbor is the main cruiser anchorage; Marathon City Marina and Faro Blanco for slips. Full services."
+also_known_as = ["Boot Key Harbor", "Vaca Key"]
+sources = ["https://www.activecaptain.com/"]
+verified = "2026-11-26"
+
+[[place]]
+id = "us-key-biscayne"
+name = "Key Biscayne"
+island = "Key Biscayne"
+country = "United States"
+region = "Southeast Florida"
+lat = 25.6880
+lon = -80.1630
+kind = "anchorage"
+clearance = "Domestic stop. Anchorage in No Name Harbor (Bill Baggs Cape Florida State Park) or off Crandon Park. Protected in most conditions."
+also_known_as = ["No Name Harbor", "Biscayne Bay"]
+sources = ["https://www.activecaptain.com/"]
+verified = "2026-11-26"
+
+[[place]]
+id = "us-miami"
+name = "Miami"
+island = "Florida"
+country = "United States"
+region = "Southeast Florida"
+lat = 25.7617
+lon = -80.1918
+kind = "port_of_entry"
+clearance = "CBP at Port of Miami or Miami Beach Marina. Full services. Government Cut entrance."
+also_known_as = ["Government Cut", "Miami Beach"]
+sources = ["https://www.cbp.gov/contact/ports/miami"]
+verified = "2026-11-26"
+
+[[place]]
+id = "bs-crooked-island"
+name = "Pittstown Point"
+island = "Crooked Island"
+country = "Bahamas"
+region = "Southern Bahamas"
+lat = 22.7736
+lon = -74.3461
+kind = "anchorage"
+clearance = "Can clear at Colonel Hill; limited facilities. Anchorage off Pittstown Point Landing."
+also_known_as = ["Crooked Island", "Colonel Hill"]
+sources = ["https://www.activecaptain.com/"]
+verified = "2026-11-26"
+
+[[place]]
+id = "us-egmont-key"
+name = "Egmont Key"
+island = "Egmont Key"
+country = "United States"
+region = "Gulf Coast"
+lat = 27.5987
+lon = -82.7598
+kind = "anchorage"
+clearance = "Domestic stop. National wildlife refuge; anchorage on the east side in settled weather. Port B Bay sea buoy nearby. No services."
+also_known_as = ["Port B Bay entrance"]
+sources = ["https://www.activecaptain.com/"]
+verified = "2026-11-26"
+
+[[place]]
+id = "us-key-largo"
+name = "Key Largo"
+island = "Key Largo"
+country = "United States"
+region = "Florida Keys"
+lat = 25.0864
+lon = -80.4473
+kind = "harbour"
+clearance = "Domestic stop. Anchorage in Blackwater Sound or at Rodriguez Key; marinas at Ocean Reef and Key Largo Harbor. Hawk Channel along the reef."
+also_known_as = ["Ocean Reef", "Blackwater Sound", "Rodriguez Key"]
+sources = ["https://www.activecaptain.com/"]
+verified = "2026-11-26"
+
+[[place]]
+id = "us-elliott-key"
+name = "Elliott Key"
+island = "Elliott Key"
+country = "United States"
+region = "Southeast Florida"
+lat = 25.4530
+lon = -80.1940
+kind = "anchorage"
+clearance = "Domestic stop. Biscayne National Park; anchorage in the harbor on the west side. Ranger station, no fuel, limited services."
+also_known_as = ["Biscayne National Park", "Angelfish Creek"]
+sources = ["https://www.nps.gov/bisc/index.htm"]
+verified = "2026-11-26"
+
+[[place]]
+id = "bs-french-wells"
+name = "French Wells"
+island = "Crooked Island"
+country = "Bahamas"
+region = "Southern Bahamas"
+lat = 22.5100
+lon = -74.3600
+kind = "anchorage"
+clearance = "Anchorage in the passage between Crooked and Acklins islands. Limited facilities; clear at Colonel Hill."
+also_known_as = ["Crooked Island Passage", "Attwood Harbour"]
+sources = ["https://www.activecaptain.com/"]
+verified = "2026-11-26"
+
+[[place]]
+id = "bs-samana-cay"
+name = "Samana Cay"
+island = "Samana Cay"
+country = "Bahamas"
+region = "Southern Bahamas"
+lat = 23.0590
+lon = -73.7620
+kind = "anchorage"
+clearance = "Uninhabited island; no clearance facilities. Day anchorage only in settled weather, exposed to swell."
+also_known_as = ["Samana"]
+sources = ["https://www.activecaptain.com/"]
+verified = "2026-11-26"

@@ -1,7 +1,10 @@
 /**
  * Purpose: Passage briefing request form - collects route file + trip
  *   inputs, submits to the backend, shows/downloads the generated files.
- * Version: v11 (2026-09-22) - added the Documents (DocumentsPanel) and Comms
+ * Version: v14 (2026-12-23) - header link to the departure-trade page. v13 (2026-12-05) - under the AIS destination field: what it will be,
+ *   and which characters AIS cannot carry; the result shows what the route plan
+ *   was given. v12 (2026-12-02) - the picked stops go to /api/brief as `stops`, where
+ *   they break section 4 into passage legs. v11 (2026-09-22) - added the Documents (DocumentsPanel) and Comms
  *   plan (CommsPanel) sections - form screens for config/papers.toml's
  *   per-DocKind overrides and config/comms.toml, replacing the papers_file/
  *   comms_config Advanced-options uploads for the common case (they stay as
@@ -36,7 +39,9 @@ import CommsPanel from './CommsPanel'
 import DepthCheckPanel from './DepthCheckPanel'
 import DocumentsPanel from './DocumentsPanel'
 import FleetPanel from './FleetPanel'
+import ParkerPanel from './ParkerPanel'
 import ResearchPanel from './ResearchPanel'
+import { aisText } from './aisDestination'
 import { allSections, removeSection, replaceOrAppend, sectionFor } from './logisticsSections'
 import type {
   BriefFormValues,
@@ -95,6 +100,7 @@ export default function App() {
     depart: defaultDepart(),
     speed: '6.5',
     watch_hours: '6',
+    destination: '',
     logisticsMarkdown: '',
     floatPlan: false,
     foodDays: '',
@@ -175,6 +181,14 @@ export default function App() {
     stops.filter((x) => x.role).map((x) => [x.label, x.role as string]),
   )
   const countryText = [...new Set(stops.map((x) => x.country))].join(', ')
+  // The AIS destination (max 20 characters, upper case) is suggested from the arrival pick:
+  // the last stop's name up to its first "(" or ",". Typing in the field overrides it.
+  const lastStop = stops.length > 0 ? stops[stops.length - 1].label : ''
+  const stopName = lastStop.split(/\s*[(,]/)[0].trim()
+  const suggestedDestination = aisText(stopName).text
+  // Sent as entered: the backend reduces it to what AIS can carry and warns when that changed it.
+  const destinationText = (values.destination.trim() || stopName).toUpperCase()
+  const aisPreview = aisText(destinationText)
 
   // "Research as ..." on a finished port: swap the stop (same country, no longer
   // "from the list"), and the textarea section too if it is still the text we
@@ -325,6 +339,8 @@ export default function App() {
     form.append('depart', values.depart)
     form.append('speed', values.speed)
     if (countryText) form.append('country', countryText)
+    if (destinationText) form.append('destination', destinationText)
+    if (portsText) form.append('stops', portsText)
     const displayNames = [
       ...selectedRoster.map(displayLabel),
       ...validGuests.map((g) => g.name.trim()),
@@ -381,7 +397,19 @@ export default function App() {
   return (
     <div className="page">
       <header>
-        <h1>Passage Briefing</h1>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+          <h1>Passage Briefing</h1>
+          <span style={{ display: 'flex', gap: '1.2rem' }}>
+            <a href={`${import.meta.env.BASE_URL}departure.html`}
+               style={{ color: '#4a8abb', textDecoration: 'none', fontSize: '0.9rem' }}>
+              Departure Trade →
+            </a>
+            <a href={`${import.meta.env.BASE_URL}weather.html`}
+               style={{ color: '#4a8abb', textDecoration: 'none', fontSize: '0.9rem' }}>
+              Weather Dashboard →
+            </a>
+          </span>
+        </div>
         <p className="subtitle">
           Feed the routing pipeline a GPX route and departure plan; get back a full briefing.
         </p>
@@ -432,6 +460,42 @@ export default function App() {
           routeVersion={routeVersion}
           getRouteFile={() => fileInputRef.current?.files?.[0]}
         />
+
+        <div className="field">
+          <label htmlFor="ais-destination">AIS destination (max 20 characters)</label>
+          <input
+            id="ais-destination"
+            type="text"
+            maxLength={20}
+            value={values.destination}
+            placeholder={suggestedDestination || 'e.g. ST PETERSBURG'}
+            onChange={(e) => updateField('destination', e.target.value.toUpperCase())}
+          />
+          {destinationText && (
+            <span className="ais-preview" aria-live="polite">
+              {aisPreview.text ? (
+                <>
+                  AIS destination will be: <strong>{aisPreview.text}</strong>
+                </>
+              ) : (
+                'Nothing here can go into AIS; the last waypoint’s name will be used.'
+              )}
+              {aisPreview.changed.length > 0 && (
+                <span className="ais-changed">
+                  {' '}
+                  Changed because AIS cannot carry{' '}
+                  {aisPreview.changed.map((c) => `"${c}"`).join(' ')}
+                </span>
+              )}
+            </span>
+          )}
+          <span className="hint">
+            Sent to the boat with the route plan. AIS carries letters, numbers, spaces and
+            {" . - / ( ) ' & + : < > # ? "}only (no commas); anything else is replaced. Left blank
+            it follows the last stop picked above; with no stop it falls back to the last
+            waypoint's name, and the result shows what was used.
+          </span>
+        </div>
 
         <FleetPanel selected={fleetIds} onSelect={setFleetIds} />
 
@@ -549,6 +613,11 @@ export default function App() {
         <details className="advanced">
           <summary>Documents (optional)</summary>
           <DocumentsPanel />
+        </details>
+
+        <details className="advanced">
+          <summary>Chris Parker forecast (optional)</summary>
+          <ParkerPanel />
         </details>
 
         <details className="advanced">
@@ -734,6 +803,12 @@ export default function App() {
           <p className="depart-eta">
             Depart <strong>{result.depart}</strong> &rarr; ETA <strong>{result.eta}</strong>
           </p>
+
+          {result.ais_destination && (
+            <p className="ais-preview">
+              AIS destination in the route plan: <strong>{result.ais_destination}</strong>
+            </p>
+          )}
 
           {result.warnings.length > 0 && (
             <div className="banner warning">

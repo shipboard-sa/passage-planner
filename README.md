@@ -12,19 +12,27 @@ Route & arrival planning for a bluewater cruising vessel. Manual-mode analysis
 engine: weather routing, polar/fuel evaluation, customs/immigration arrival dossiers,
 port logistics — output as a scannable Markdown briefing.
 
-**Where to look:** [`CHECKPOINT.md`](CHECKPOINT.md) is the start-here file (current state,
-run procedure, gotchas, open items). [`wiki/Home.md`](wiki/Home.md) documents how the
+**Where to look:** [`wiki/Home.md`](wiki/Home.md) documents how the
 system is built. This page is the short version.
 
-Cruising 2026–onward: NOLA → Pensacola → Tampa/St Pete shakedown (~Oct 2026),
+Cruising 2026–onward: NOLA → Port A → Port B shakedown (~Oct 2026),
 then Florida → the Bahamas → down the island chain → Panama and the western Caribbean.
 
-## Status — 2026-11-23
+## Status — 2026-12-23
 
-`ruff` + `mypy --strict` + `pytest` all green (767 tests). Two ways in: the CLI below,
+`ruff` + `mypy --strict` + `pytest` all green (969 tests). Two ways in: the CLI below,
 or the web form (next section), which calls the same generation code.
 
 ## What's New
+
+### December 2026
+
+- **Departure-trade page** - sweeps candidate departure times across weather models, with the ensemble spread, so the best window is visible at a glance.
+- **Tide-aware timing** - tidal-current assumptions are capped so a favourable tide is never over-credited.
+- **Forecast paste box** - paste a professional forecaster's email into the form and it is parsed and compared with the model forecast.
+- **Advisory notes and p90 timing** - passage advisories are worded as advice, and arrival times carry a p90 bound.
+- **AIS destination filter** - the destination text sent to the AIS transponder is filtered to the characters NMEA allows.
+- **Acknowledgements** - data sources and credits are listed in ACKNOWLEDGEMENTS.md.
 
 ### November 2026
 
@@ -111,7 +119,7 @@ setup and behavior are in [`wiki/Operations.md`](wiki/Operations.md).
 
 ```
 passage-planner brief ROUTE.gpx --depart 2026-10-15T07:00 --to bahamas [--compare]
-    [--float-plan --float-plan-crew "lee,crew_member,Guest:555-1212:M:1990-06-15" --food-days 21]
+    [--float-plan --float-plan-crew "skipper,mate,Guest:555-1212:M:1990-06-15" --food-days 21]
 passage-planner depths-template ROUTE.gpx        # waypoint_depths.toml skeleton
 passage-planner ciq-template --to "usa,bahamas"  # arrival-dossier skeleton
 passage-planner logistics-template --ports "West End,George Town"   # per-port shore-logistics skeleton
@@ -155,3 +163,7 @@ Engine Yanmar 4JH80 (80 hp) · fuel ~200 gal (uncalibrated) · cruise 7.0 kn @ ~
 (provisional) · **planning draft 8'0" + 2' UKC** · **air draft 70' → 75' clearance
 required (no ICW, outside routes only)** · fresh water 150 gal (cooking + hygiene;
 drinking is bottled) · beam 14'9" · watermaker installed, not yet commissioned.
+
+## Acknowledgements
+
+Data sources and credits: [ACKNOWLEDGEMENTS.md](ACKNOWLEDGEMENTS.md).

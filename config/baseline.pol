@@ -1,4 +1,4 @@
-# PROVISIONAL baseline polar - Hylas 51 "Unladen Swallow II"
+# PROVISIONAL baseline polar - your vessel "Your Vessel"
 # Replace with data/polars/baseline.pol from Temple-of-Epiphany/boat-automation when available.
 # Hand-estimated for a ~35,000+ lb Frers cruising cutter; hull speed ~8.7 kn.
 # Format: TWA rows, TWS columns (knots), body cells = target boat speed (knots), tab-separated.

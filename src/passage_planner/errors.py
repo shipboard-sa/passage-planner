@@ -1,4 +1,4 @@
-"""Exception hierarchy for the Hylas routing framework.
+"""Exception hierarchy for the Yacht routing framework.
 
 Every module raises a subclass of :class:`RoutingError` so a caller can catch
 the whole framework with one handler while still discriminating specific
@@ -35,17 +35,6 @@ class RouteError(RoutingError):
 class PolarError(RoutingError):
     """A polar file is missing or malformed."""
 
-
-class InfluxError(RoutingError):
-    """Base for InfluxDB read failures."""
-
-
-class InfluxUnavailableError(InfluxError):
-    """InfluxDB could not be reached (off the boat LAN, host down, timeout)."""
-
-
-class InfluxAuthError(InfluxError):
-    """InfluxDB rejected the token (401) or the request was out of scope (403)."""
 
 
 class OpsPanelError(RoutingError):
@@ -94,6 +83,10 @@ class NoticeError(RoutingError):
 
 class NoticeFetchError(NoticeError):
     """The NGA Maritime Safety Information service was unreachable or errored."""
+
+
+class NoticeMaintenanceError(NoticeFetchError):
+    """The NGA MSI portal answered with its own "under maintenance" page (HTTP 503)."""
 
 
 class NoticeParseError(NoticeError):

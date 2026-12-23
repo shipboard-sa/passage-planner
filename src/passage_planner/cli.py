@@ -2,11 +2,14 @@
 
 Purpose: `passage-planner` CLI - GPX route + config in, briefing (.md/.html/
     .docx) out.
-Version: v3 (2026-09-22) - added `export-polar`; `brief --parker-file`
-    (weather-routing step 6); `solve` and `sweep` (weather-routing steps 4-5,
-    marked EXPERIMENTAL - first CLI surface for the corridor solver and the
-    departure-window sweep). See `passage_planner.__version__` for the
-    installed package version.
+Version: v7 (2026-12-05) - `brief --destination` help: only AIS voyage-data characters go through.
+    v6 (2026-12-02) - `brief --no-land` skips the distance-from-land check.
+    v5 (2026-12-02) - `brief --stop` names the stops that break section 4 into
+    passage legs. v4 (2026-11-06) - removed `export-polar` and `influx` (InfluxDB
+    retired; Ship's Automation owns the polar). v3 (2026-09-22) - added
+    `export-polar`; `brief --parker-file` (weather-routing step 6); `solve`
+    and `sweep` (weather-routing steps 4-5, marked EXPERIMENTAL).
+    See `passage_planner.__version__` for the installed package version.
 Scope: PRODUCTION - passage-planner's primary entry point.
 Architecture: passage-planner subsystem. Thin argparse wrapper over
     passage_planner.service / analysis / hydro / logistics / papers etc.;
@@ -32,17 +35,15 @@ from .analysis import PassageAnalysis, Severity
 from .ciq import ciq_template
 from .clock import Clock, timezonefinder_resolver
 from .config import AppConfig, load
-from .errors import InfluxError, RoutingError, WeatherFetchError, WeatherParseError
+from .errors import RoutingError, WeatherFetchError, WeatherParseError
 from .fleet import library_path, load_fleet
 from .hydro import assess_route, depths_template
-from .influx import InfluxReader
 from .isochrone import solve_passage, to_gpx
 from .logistics import logistics_template, split_ports
 from .papers import check_papers
 from .passage import PassagePlan
-from .polar import write_pol
 from .route import Waypoint, parse_gpx
-from .service import export_polar, parse_depart, resolve_path, resolve_polar, run_brief
+from .service import parse_depart, resolve_path, resolve_polar, run_brief
 from .sweep import SweepResult, render_sweep_markdown, sweep_departures
 from .weather.field import Field, corridor_grid, fetch_field
 
@@ -71,7 +72,14 @@ def _build_parser() -> argparse.ArgumentParser:
     b.add_argument("--depart", required=True, help="ISO 8601 departure, e.g. 2026-10-15T12:00Z")
     b.add_argument("--speed", type=float, default=6.5, help="nominal planning speed, kn")
     b.add_argument("--to", dest="country", default=None, help="destination country (CIQ dossier)")
+    b.add_argument("--destination", default=None,
+                   help="AIS destination text for Ship's Automation (max 20 chars, upper-cased; "
+                        "letters, digits, spaces and . - / ( ) ' & + : < > # ? only, others "
+                        "are replaced and warned; default: the last waypoint's name)")
     b.add_argument("--crew", default="Skipper,Mate", help="comma-separated crew names")
+    b.add_argument("--stop", dest="stops", action="append", default=None, metavar="NAME",
+                   help="a stop on the arrival list, by name or picker label; repeat for "
+                        "each. Section 4 breaks the route there")
     b.add_argument("--watch-hours", type=float, default=6.0, help="watch length, hours")
     b.add_argument("--step-nm", type=float, default=15.0, help="forecast sample spacing, NM")
     b.add_argument("--config", type=Path, default=Path("config"), help="config directory")
@@ -88,6 +96,10 @@ def _build_parser() -> argparse.ArgumentParser:
     b.add_argument("--no-maintenance", action="store_true",
                    help="skip the ops-panel PM-due lookup")
     b.add_argument("--no-papers", action="store_true", help="skip the document-readiness check")
+    b.add_argument("--no-synoptic", action="store_true",
+                   help="skip the synoptic chart grid fetch")
+    b.add_argument("--no-land", action="store_true",
+                   help="skip the distance-from-land check (OSM chart store)")
     b.add_argument("--papers-file", type=Path, default=None,
                    help="papers.toml with doc issue/expiry dates")
     b.add_argument("--depths-file", type=Path, default=None, help="operator waypoint_depths.toml")
@@ -95,7 +107,7 @@ def _build_parser() -> argparse.ArgumentParser:
     b.add_argument("--logistics-file", type=Path, default=None,
                    help="filled shore-logistics Markdown (see `logistics-template`)")
     b.add_argument("--parker-file", type=Path, default=None,
-                   help="pasted a marine forecaster / MWXC forecast text (optional, section 3d; "
+                   help="pasted Chris Parker / MWXC forecast text (optional, section 3d; "
                         "compared against the model's peak wind)")
     b.add_argument("--comms-config", type=Path, default=None,
                    help="comms.toml (default: <config>/comms.toml)")
@@ -112,7 +124,8 @@ def _build_parser() -> argparse.ArgumentParser:
                    help="crew.toml roster (default: <config>/crew.toml)")
     b.add_argument("--float-plan-template", type=Path, default=None,
                    help="blank USPS Float Plan PDF "
-                        "(default: ../../Papers of Record/Beneteau/float plan template.pdf)")
+                        "(default: Beneteau/float plan template.pdf under the [infra.papers] "
+                        "extra_dirs Papers of Record folder)")
     b.add_argument("--float-plan-out", type=Path, default=None,
                    help="output PDF path (default: <out-dir>/<stem>_float_plan.pdf)")
     b.add_argument("--fleet", default=None,
@@ -152,22 +165,6 @@ def _build_parser() -> argparse.ArgumentParser:
     lg.add_argument("--route", type=Path, default=None,
                     help="optional GPX, only used to name the passage in the header")
     lg.add_argument("--out", type=Path, default=None, help="write here instead of stdout")
-
-    ep = sub.add_parser(
-        "export-polar",
-        help="write the builder's derived polar_baseline (InfluxDB) as a standard .pol file",
-    )
-    ep.add_argument("--config", type=Path, default=Path("config"), help="config directory")
-    ep.add_argument("--out", type=Path, default=Path("var/polar_baseline.pol"),
-                    help="output .pol path (default: var/polar_baseline.pol)")
-
-    x = sub.add_parser("influx", help="diagnostics for the InfluxDB read connection")
-    x.add_argument("action", choices=["ping", "measurements", "position", "latest"])
-    x.add_argument("measurement", nargs="?", help="measurement name (for 'latest')")
-    x.add_argument("--field", default="value")
-    x.add_argument("--source", default=None, help="filter on the SignalK $source tag")
-    x.add_argument("--grep", default=None, help="substring filter for 'measurements'")
-    x.add_argument("--config", type=Path, default=Path("config"), help="config directory")
 
     sv = sub.add_parser(
         "solve", help="corridor-optimized route (weather-routing step 4) - EXPERIMENTAL"
@@ -344,19 +341,6 @@ def _cmd_logistics_template(args: argparse.Namespace) -> int:
     return 0
 
 
-def _cmd_export_polar(args: argparse.Namespace) -> int:
-    app = load(args.config)
-    try:
-        polar = export_polar(app)
-    except InfluxError as exc:
-        print(f"error: {exc}", file=sys.stderr)
-        return 1
-    args.out.parent.mkdir(parents=True, exist_ok=True)
-    write_pol(polar, args.out, header=f"exported from InfluxDB polar_baseline: {polar.source}")
-    print(f"wrote {args.out} ({len(polar.twa_axis)} TWA x {len(polar.tws_axis)} TWS cells)")
-    return 0
-
-
 def _cmd_solve(args: argparse.Namespace) -> int:
     app = load(args.config)
     route = parse_gpx(args.route)
@@ -433,51 +417,6 @@ def _cmd_sweep(args: argparse.Namespace) -> int:
     return 0 if result.rows else 1
 
 
-def _cmd_influx(args: argparse.Namespace) -> int:
-    app = load(args.config)
-    if not app.vessel.infra.influx.enabled:
-        print(
-            "note: [infra.influx].enabled is false — trying anyway "
-            "(set HYLAS_INFLUX_TOKEN and flip enabled once verified)",
-            file=sys.stderr,
-        )
-    with InfluxReader(app.vessel.infra.influx) as reader:
-        try:
-            if args.action == "ping":
-                ok = reader.ping()
-                print("influx: reachable and token accepted" if ok else "influx: NOT reachable")
-                return 0 if ok else 1
-            if args.action == "measurements":
-                names = reader.measurements()
-                if args.grep:
-                    names = [n for n in names if args.grep.lower() in n.lower()]
-                print(f"{len(names)} measurements:")
-                for n in names:
-                    print(f"  {n}")
-                return 0
-            if args.action == "position":
-                fix = reader.latest_fix(source=args.source)
-                if fix is None:
-                    print("no recent GPS fix in InfluxDB")
-                    return 1
-                print(f"{fix.lat:.5f}, {fix.lon:.5f}  ({fix.time:%Y-%m-%d %H:%MZ}, age {fix.age})")
-                return 0
-            if args.action == "latest":
-                if not args.measurement:
-                    print("error: 'latest' needs a measurement name", file=sys.stderr)
-                    return 2
-                s = reader.latest(args.measurement, field=args.field, source=args.source)
-                if s is None:
-                    print(f"no recent value for {args.measurement}")
-                    return 1
-                print(f"{args.measurement} = {s.value}  ({s.time:%Y-%m-%d %H:%MZ})")
-                return 0
-        except InfluxError as exc:
-            print(f"error: {exc}", file=sys.stderr)
-            return 1
-    return 2
-
-
 def main(argv: list[str] | None = None) -> int:
     # Briefings and templates contain en/em dashes etc.; the Windows console
     # defaults to cp1252 and would crash on print().
@@ -500,10 +439,6 @@ def main(argv: list[str] | None = None) -> int:
             return _cmd_fleet(args)
         if args.command == "papers":
             return _cmd_papers(args)
-        if args.command == "influx":
-            return _cmd_influx(args)
-        if args.command == "export-polar":
-            return _cmd_export_polar(args)
         if args.command == "solve":
             return _cmd_solve(args)
         if args.command == "sweep":

@@ -69,6 +69,35 @@ class ForecastPoint:
 
 
 @dataclass(frozen=True, slots=True)
+class SynopticGrid:
+    """Gridded pressure/wind field for one forecast time, for synoptic chart rendering."""
+
+    valid_time: datetime
+    model: str
+    lats: tuple[float, ...]  # south → north, regularly spaced
+    lons: tuple[float, ...]  # west → east, regularly spaced
+    pressure_hpa: tuple[tuple[float | None, ...], ...]  # [lat_idx][lon_idx]
+    wind_speed_kn: tuple[tuple[float | None, ...], ...]
+    wind_from_deg: tuple[tuple[float | None, ...], ...]
+
+
+@dataclass(frozen=True, slots=True)
+class FrontalBoundary:
+    """One frontal boundary from a surface analysis or forecast product."""
+
+    front_type: str  # "cold" | "warm" | "stationary" | "occluded" | "trough"
+    vertices: tuple[tuple[float, float], ...]  # (lat, lon) pairs forming a polyline
+
+
+@dataclass(frozen=True, slots=True)
+class FrontalAnalysis:
+    """Frontal boundaries parsed from a single surface analysis/forecast panel."""
+
+    fronts: tuple[FrontalBoundary, ...]
+    source: str  # e.g. "WPC National Forecast Chart"
+
+
+@dataclass(frozen=True, slots=True)
 class RouteForecast:
     """Forecast points along one passage, in along-route order."""
 

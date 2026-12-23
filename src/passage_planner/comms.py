@@ -326,7 +326,7 @@ REGISTRY: dict[str, CountryComms] = {
         verified=_VERIFIED,
     ),
     # --- Eastern Caribbean / ABC extension (added 2026-09-14) ---
-    # the projected path south of Puerto Rico: Leewards -> Windwards -> Grenada -> ABC
+    # the owner's projected path south of Puerto Rico: Leewards -> Windwards -> Grenada -> ABC
     # islands. Researched 2026-09-14 (background pass); see routing/CHECKPOINT.md.
     # Re-verify before actually transiting — several of these are mid-transition
     # (regulatory decisions were actively pending as of the research date).

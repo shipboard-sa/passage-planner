@@ -1,8 +1,8 @@
-# Purpose: Container image for the hylas-routing passage-briefing GUI (the internal
+# Purpose: Container image for the passage-planner passage-briefing GUI (the internal
 #   service vessel-ops proxies /routing to).
 # Version: v1 (2026-09-24)
 # Scope: PRODUCTION - built by CI for the vessel-ops stack on boat-automation (not yet deployed).
-# Architecture: hylas-routing subsystem. Stage 1 builds frontend/dist with Node; stage 2 is
+# Architecture: passage-planner subsystem. Stage 1 builds frontend/dist with Node; stage 2 is
 #   python:3.13-slim-bookworm running backend.main:app on :8100. config/ and var/ are NOT
 #   in the image - the stack mounts them (crew roster etc. never land in a registry).
 #   See mx-inv design/DOCKER_DEPLOYMENT_SPEC.md (v5).

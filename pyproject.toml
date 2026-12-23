@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "passage-planner"
 version = "0.1.0"
-description = "Weather-informed passage planning, briefings, and float plans for cruising sailboats"
+description = "Route & arrival planning framework for the your vessel 'Your Vessel'"
 requires-python = ">=3.11"
 dependencies = [
     "httpx>=0.27",           # async HTTP for the Open-Meteo forecast fetcher
@@ -16,13 +16,20 @@ dependencies = [
     "timezonefinder>=6.5",   # offline lat/lon -> IANA zone for boat-local briefing times
     "tzdata",                # IANA zone database (Windows ships none)
     "pypdf>=5.0",            # fills the USPS Float Plan AcroForm
+    "cryptography>=3.1",     # pypdf needs it to open the AES-encrypted USPS Float Plan template
     "shapely>=2.0",          # point-to-coastline distance (coastal.py)
+    "contourpy>=1.3",        # isobar contouring for synoptic charts (synoptic.py)
 ]
 
 [project.scripts]
 passage-planner = "passage_planner.cli:main"
 
 [project.optional-dependencies]
+charts = [
+    "pyogrio>=0.10",         # GDAL-backed S-57 ENC reader (enc_local.py, coast.py)
+    "netCDF4>=1.7",          # GEBCO bathymetry grid reader (bathy_local.py)
+    "rtree>=1.3",            # spatial index for fast ENC lookups (optional)
+]
 dev = [
     "pytest>=8.2",
     "ruff>=0.6",
@@ -69,6 +76,22 @@ ignore_missing_imports = true
 module = ["numpy", "numpy.*"]
 follow_imports = "skip"
 follow_imports_for_stubs = true
+
+[[tool.mypy.overrides]]
+module = ["pyogrio", "pyogrio.*"]
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = ["netCDF4", "netCDF4.*"]
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = ["rtree", "rtree.*"]
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = ["contourpy", "contourpy.*"]
+ignore_missing_imports = true
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]

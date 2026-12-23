@@ -1,0 +1,27 @@
+/* Departure-trade page (RT-D-25). Colours come from index.css variables. */
+.dt { max-width: 1280px; margin: 0 auto; padding: 1rem 1.25rem 3rem; color: var(--text); font-family: var(--sans); }
+.dt h1 { margin: 0; color: var(--text-h); font-size: 1.5rem; }
+.dt .dt-head { display: flex; justify-content: space-between; align-items: center; }
+.dt a { color: var(--accent); text-decoration: none; }
+.dt .dt-sub { margin: 0.25rem 0 1rem; font-size: 0.9rem; }
+.dt form { display: flex; flex-wrap: wrap; gap: 0.75rem 1rem; align-items: flex-end; padding: 0.75rem; background: var(--bg-panel); border: 1px solid var(--border); border-radius: 8px; }
+.dt label { display: flex; flex-direction: column; gap: 0.2rem; font-size: 0.8rem; }
+.dt input { font: inherit; padding: 0.3rem 0.4rem; border: 1px solid var(--border); border-radius: 4px; background: var(--bg); color: var(--text); }
+.dt button { font: inherit; padding: 0.4rem 0.9rem; border: 1px solid var(--accent); background: var(--accent-bg); color: var(--accent); border-radius: 6px; cursor: pointer; }
+.dt button:disabled { opacity: 0.5; cursor: default; }
+.dt .dt-error { margin-top: 0.75rem; padding: 0.5rem 0.75rem; background: var(--danger-bg); color: var(--danger); border-radius: 6px; }
+.dt .dt-progress { margin-top: 0.75rem; font-size: 0.9rem; }
+.dt .dt-chart { margin: 1rem 0; padding: 0.5rem; background: var(--bg-panel); border: 1px solid var(--border); border-radius: 8px; overflow-x: auto; }
+.dt .dt-legend { display: flex; flex-wrap: wrap; gap: 0.4rem 1rem; font-size: 0.8rem; margin-top: 0.3rem; }
+.dt .dt-swatch { display: inline-block; width: 1.1rem; height: 0.55rem; vertical-align: middle; margin-right: 0.3rem; border-radius: 2px; }
+.dt .dt-scroll { overflow-x: auto; }
+.dt table { border-collapse: collapse; width: 100%; font-size: 0.85rem; }
+.dt th, .dt td { border: 1px solid var(--border); padding: 0.35rem 0.5rem; text-align: left; vertical-align: top; }
+.dt th { background: var(--bg-panel); color: var(--text-h); position: sticky; top: 0; }
+.dt td.dt-dep { white-space: nowrap; font-weight: 600; color: var(--text-h); }
+.dt .dt-big { font-size: 1rem; font-weight: 600; color: var(--text-h); }
+.dt .dt-small { font-size: 0.75rem; opacity: 0.85; }
+.dt .dt-over { color: var(--danger); font-weight: 600; }
+.dt .dt-badge { display: inline-block; margin: 0.1rem 0.2rem 0.1rem 0; padding: 0.05rem 0.4rem; border-radius: 999px; font-size: 0.72rem; background: var(--danger-bg); color: var(--danger); border: 1px solid var(--danger); }
+.dt .dt-notes { margin-top: 1.25rem; font-size: 0.8rem; }
+.dt .dt-advisory { margin: 0.25rem 0 0; font-size: 0.75rem; color: var(--danger); }

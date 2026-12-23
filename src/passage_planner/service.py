@@ -2,12 +2,20 @@
 
 Purpose: build a passage briefing from a route + config, independent of
     whether the caller is `cli.py` or `backend/main.py`.
-Version: v5 (2026-09-22) - added `resolve_buddy_polars()` (loads each fleet
-    boat's own real polar, from a pasted ORC certificate - see
+Version: v9 (2026-12-05) - a warning when the AIS destination had to be changed for the push,
+    and `BriefResult.ais_destination` says what the route plan was given.
+    v8 (2026-12-02) - distance from land along the route (TODO-046b,
+    hydro/landdist.py) when [infra.charts] is enabled and the OSM water data is
+    there; `args.no_land` skips it.
+    v7 (2026-12-02) - named stops (`args.stops`) reach the briefing; one that
+    cannot be placed on the route is a warning.
+    v6 (2026-11-06) - v6: SA route-plan push after briefing (sa_push.py);
+    config: [infra.sa]. v5 (2026-09-22) - added `resolve_buddy_polars()` (loads
+    each fleet boat's own real polar, from a pasted ORC certificate - see
     boat_lookup.py - when one is on file) and wired it into `run_brief()`'s
-    `refine()` call. v4: added `export_polar()` for the `export-polar` CLI
-    command (fetches the derived polar with no soft fallback, unlike
-    `resolve_polar`); wired `--parker-file` through to `BriefingInputs.parker_text`
+    `refine()` call. v4: `export_polar()` removed 2026-11-06 (InfluxDB retired,
+    Ship's Automation owns the polar now).
+    Wired `--parker-file` through to `BriefingInputs.parker_text`
     (weather-routing step 6).
 Scope: PRODUCTION - passage-planner's shared brief-generation entry point.
 Architecture: passage-planner subsystem. Extracted from `cli.py`'s `_cmd_brief`
@@ -26,6 +34,7 @@ terminal only it can see.
 from __future__ import annotations
 
 import argparse
+import logging
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -34,6 +43,7 @@ from pathlib import Path
 
 from .activecaptain import ActiveCaptainClient, RoutePoi
 from .analysis import PassageAnalysis, refine
+from .arrival import load_places
 from .briefing import BriefingInputs, build_briefing
 from .clock import Clock, timezonefinder_resolver
 from .comms import load_comms_config
@@ -41,12 +51,13 @@ from .config import AppConfig, VesselConfig, load
 from .consular import ConsularReport, advisory_warnings, build_consular_report
 from .errors import (
     ActiveCaptainError,
+    ArrivalPlaceError,
     CommsError,
     FloatPlanError,
     HydroError,
-    InfluxError,
     MissingSecretError,
     NoticeError,
+    NoticeMaintenanceError,
     OpsPanelError,
     PolarError,
     RoutingError,
@@ -60,18 +71,33 @@ from .floatplan import (
     load_float_plan_config,
     resolve_crew,
 )
-from .hydro import assess_route, load_waypoint_depths
+from .hydro import (
+    CurrentsClient,
+    CurrentWindow,
+    HydroReport,
+    ObstacleQuery,
+    assess_route,
+    current_window,
+    load_waypoint_depths,
+)
+from .hydro.coast import CoastChecker
+from .hydro.landdist import LandIndex, RouteLandReport, route_land_report
+from .hydro.restricted import RestrictedAreaReader, RouteCrossing
 from .hydro.soundings import library_path, load_soundings, soundings_to_depths
-from .influx import InfluxReader
+from .hydro.tides import load_max_station_nm
 from .notices import NoticeReport, fetch_nav_warnings_sync
 from .ops import read_maintenance_due
 from .papers import check_papers
 from .passage import PassagePlan
 from .polar import Polar, load_polar
 from .route import Route, Waypoint, parse_gpx
+from .sa_push import push_route_plan as _sa_push
+from .sa_push import resolve_ais_destination
 from .weather import fetch_forecast_comparison, fetch_route_forecast, fetch_tropical_outlook_sync
 from .weather.compare import ForecastComparison
-from .weather.model import RouteForecast
+from .weather.field import fetch_synoptic_grids_sync
+from .weather.fronts import fetch_wpc_fronts_sync, panels_for_chart_times
+from .weather.model import FrontalAnalysis, RouteForecast, SynopticGrid
 from .weather.tropical import TropicalOutlook
 
 
@@ -83,6 +109,8 @@ class BriefResult:
     markdown: str
     paths: dict[str, Path]
     warnings: list[str] = field(default_factory=list)
+    # the AIS destination put in the route plan for Ship's Automation (None: the push is off)
+    ais_destination: str | None = None
 
 
 def clock_for(app: AppConfig) -> Clock:
@@ -118,31 +146,36 @@ def resolve_path(config_dir: Path, rel: str) -> Path:
     return (config_dir.parent / rel) if config_dir.name == "config" else (config_dir / rel)
 
 
-def resolve_polar(app: AppConfig, config_dir: Path, warn: Callable[[str], None]) -> Polar:
-    """Load the boat's polar per ``[performance] polar_source``.
+FLOAT_PLAN_TEMPLATE_REL = "Beneteau/float plan template.pdf"
 
-    ``"derived"`` means the builder's empirically-derived ``polar_baseline`` InfluxDB
-    measurement — ground truth once it's there (this project never derives or
-    refines a polar itself, see ``wiki/Design-Decisions.md``). Any failure to
-    reach it (disabled, offline, no data yet) falls back to the static
-    ``config/baseline.pol`` file, the same soft-failure shape every other
-    optional data source in this pipeline uses — a polar source can never by
-    itself block a briefing from generating.
+
+def default_float_plan_template(app: AppConfig, config_dir: Path) -> Path:
+    """Where the blank USPS float plan PDF is when ``--float-plan-template`` is not given.
+
+    The file lives in the Papers of Record folder, which is wherever ``[infra.papers]
+    extra_dirs`` points (``E:/Data/Working/Documents/sailboat/Papers of Record`` on the Ship's
+    PC). Tried in order: each configured papers dir, then the legacy ``../../Papers of Record``
+    beside the repo checkout. The first that exists wins; if none does, the legacy path is
+    returned so the "not found" message names a real place to put it.
+    """
+    legacy = resolve_path(config_dir, "../../Papers of Record/" + FLOAT_PLAN_TEMPLATE_REL)
+    pp = app.vessel.infra.papers
+    candidates = [
+        resolve_path(config_dir, d) / FLOAT_PLAN_TEMPLATE_REL
+        for d in (pp.extra_dirs if pp is not None else ())
+    ]
+    return next((c for c in [*candidates, legacy] if c.is_file()), legacy)
+
+
+def resolve_polar(app: AppConfig, config_dir: Path, warn: Callable[[str], None]) -> Polar:
+    """Load the boat's polar from the configured file.
+
+    Ship's Automation owns the measured polar and publishes a ``.pol``; this
+    project never derives or refines a polar itself (see
+    ``wiki/Design-Decisions.md``). Falls back to ``config/baseline.pol``
+    when no other file is configured.
     """
     perf = app.vessel.performance
-    influx_cfg = app.vessel.infra.influx
-    if perf.polar_source == "derived" and influx_cfg.enabled:
-        try:
-            with InfluxReader.from_app_config(app) as reader:
-                derived = reader.polar_baseline()
-            if derived is not None:
-                return derived
-            warn(
-                "polar_source=derived but InfluxDB has no polar_baseline data yet; "
-                "using baseline.pol"
-            )
-        except (InfluxError, MissingSecretError) as exc:
-            warn(f"could not read polar_baseline from InfluxDB ({exc}); using baseline.pol")
     return load_polar(resolve_path(config_dir, perf.polar_file))
 
 
@@ -166,22 +199,6 @@ def resolve_buddy_polars(
     return out
 
 
-def export_polar(app: AppConfig) -> Polar:
-    """Fetch the builder's derived ``polar_baseline`` from InfluxDB for the
-    ``export-polar`` CLI command. Unlike :func:`resolve_polar`, this never falls
-    back to ``baseline.pol`` — exporting the provisional file as if it were the
-    derived one would be misleading, so any failure (disabled, offline, no
-    data yet) is raised to the caller instead of silently substituted.
-    """
-    influx_cfg = app.vessel.infra.influx
-    if not influx_cfg.enabled:
-        raise InfluxError("[infra.influx].enabled is false — nothing to export")
-    with InfluxReader.from_app_config(app) as reader:
-        derived = reader.polar_baseline()
-    if derived is None:
-        raise InfluxError("polar_baseline has no rows yet in InfluxDB")
-    return derived
-
 
 def _fleet_ids(args: argparse.Namespace) -> list[str] | None:
     """Which fleet boats this briefing travels with: ``--solo`` means none, ``--fleet``
@@ -189,6 +206,65 @@ def _fleet_ids(args: argparse.Namespace) -> list[str] | None:
     if getattr(args, "solo", False):
         return []
     return parse_ids(getattr(args, "fleet", None))
+
+
+def _fetch_tidal_currents(
+    hydro: HydroReport,
+    plan: PassagePlan,
+    leg_speeds: dict[int, float] | None,
+    warn: Callable[[str], None],
+) -> tuple[CurrentWindow, ...]:
+    """Look up NOAA CO-OPS tidal current predictions for coastal waypoints."""
+    coastal = [w for w in hydro.waypoints if not w.deep_water and w.station is not None]
+    if not coastal:
+        return ()
+
+    client = CurrentsClient()
+    windows: list[CurrentWindow] = []
+    seen_stations: set[str] = set()
+
+    for wp in coastal:
+        stn = client.nearest_station(wp.lat, wp.lon, max_nm=load_max_station_nm())
+        if stn is None:
+            continue
+        if stn.station_id in seen_stations:
+            continue
+        seen_stations.add(stn.station_id)
+        try:
+            preds = client.predictions(stn.station_id, wp.eta, wp.eta)
+            if preds:
+                windows.append(current_window(stn, preds, wp.eta))
+        except HydroError as exc:
+            logging.getLogger("passage_planner.service").debug(
+                "current prediction failed for %s: %s", stn.station_id, exc,
+            )
+            warn(f"tidal current for {stn.name} unavailable ({exc})")
+
+    return tuple(windows)
+
+
+def _parker_from_drop(
+    args: argparse.Namespace, warn: Callable[[str], None],
+) -> tuple[str | None, str | None]:
+    """Newest Parker email in the drop folder inside the freshness window
+    (config/parker.toml, default 48 h). Never raises: a problem is a warning."""
+    try:
+        from .chris_parker import FORMAT
+        from .parker_ingest import latest
+        var_dir = Path(args.config).resolve().parent / "var"
+        fresh, newest = latest(var_dir, window_hours=FORMAT.freshness_window_hours)
+        if fresh is not None:
+            return fresh.text(), (
+                f"Issued {fresh.received:%Y-%m-%d %H:%M} UTC "
+                f"({fresh.age_hours(datetime.now(UTC)):.0f} h before this briefing).")
+        if newest is not None:
+            note = (f"Latest Parker update ({newest.received:%Y-%m-%d %H:%M} UTC) is older than "
+                    f"{FORMAT.freshness_window_hours:.0f} h - not used.")
+            warn(note)
+            return None, note
+    except Exception as exc:
+        warn(f"Parker drop folder unreadable ({exc})")
+    return None, None
 
 
 def run_brief(args: argparse.Namespace) -> BriefResult:
@@ -205,6 +281,13 @@ def run_brief(args: argparse.Namespace) -> BriefResult:
     clock = clock_for(app)
     depart = parse_depart(args.depart, clock, route.waypoints[0])
     plan = PassagePlan(route=route, depart_utc=depart, planning_speed_kn=args.speed)
+    stops = tuple(getattr(args, "stops", None) or ())
+    if stops:
+        try:
+            for entry in route.plan_stops(load_places(), stops).unplaced:
+                warn(f"no leg break at stop {entry}")
+        except ArrivalPlaceError as exc:
+            warn(f"arrival list unreadable ({exc}); named stops set no leg breaks")
     polar = resolve_polar(app, args.config, warn)
     buddy_polars = resolve_buddy_polars(app.vessel, args.config, warn)
 
@@ -242,11 +325,52 @@ def run_brief(args: argparse.Namespace) -> BriefResult:
             )
             if args.depths_file:
                 depths.update(load_waypoint_depths(args.depths_file))
+            obs_query: ObstacleQuery | None = None
+            charts_cfg = app.vessel.infra.charts
+            if charts_cfg is not None and charts_cfg.enabled:
+                obs_query = ObstacleQuery(charts_cfg.root, reef_subdir=charts_cfg.reef_subdir)
             hydro = assess_route(
-                app.vessel, plan, leg_speeds=analysis.leg_speeds, waypoint_depths=depths
+                app.vessel, plan, leg_speeds=analysis.leg_speeds,
+                waypoint_depths=depths, obstacle_query=obs_query,
             )
         except HydroError as exc:
             warn(f"tide/depth assessment failed ({exc}); section left PENDING")
+
+    tidal_currents: tuple[CurrentWindow, ...] = ()
+    if not args.no_tides and hydro is not None:
+        try:
+            tidal_currents = _fetch_tidal_currents(
+                hydro, plan, analysis.leg_speeds, warn,
+            )
+        except HydroError as exc:
+            warn(f"tidal current lookup failed ({exc})")
+
+    restricted_crossings: tuple[RouteCrossing, ...] = ()
+    restricted_info = None
+    charts_cfg_r = app.vessel.infra.charts
+    if charts_cfg_r is not None and charts_cfg_r.enabled:
+        try:
+            reader = RestrictedAreaReader(charts_cfg_r.restricted_root)
+            if reader.available:
+                leg_tuples = [
+                    (lg.index, lg.start.lat, lg.start.lon, lg.end.lat, lg.end.lon)
+                    for lg in route.legs
+                ]
+                restricted_crossings = tuple(reader.zones_along_route(leg_tuples))
+                restricted_info = reader.info
+        except Exception as exc:
+            warn(f"restricted-area check failed ({exc})")
+
+    land: RouteLandReport | None = None
+    if (charts_cfg_r is not None and charts_cfg_r.enabled
+            and not getattr(args, "no_land", False)):
+        try:
+            osm_water = charts_cfg_r.root / "osm_water"
+            if CoastChecker(osm_water).available:
+                index = LandIndex.load(osm_water, [(w.lat, w.lon) for w in route.waypoints])
+                land = route_land_report(index, plan, analysis.leg_speeds)
+        except Exception as exc:
+            warn(f"distance-from-land check failed ({exc})")
 
     notices = None
     if not args.no_notices:
@@ -258,6 +382,7 @@ def run_brief(args: argparse.Namespace) -> BriefResult:
                 route_name=route.name, generated=datetime.now(UTC), corridor_nm=75.0,
                 areas_checked=("NAVAREA IV", "HYDROLANT"), warnings=(), total_in_force=0,
                 unreachable=True,
+                maintenance=isinstance(exc, NoticeMaintenanceError),
             )
 
     consular: ConsularReport | None = None
@@ -329,8 +454,46 @@ def run_brief(args: argparse.Namespace) -> BriefResult:
         except (ActiveCaptainError, MissingSecretError) as exc:
             warn(f"ActiveCaptain lookup failed ({exc})")
 
+    synoptic: tuple[SynopticGrid, ...] = ()
+    frontal: tuple[FrontalAnalysis, ...] = ()
+    if not getattr(args, "no_synoptic", False):
+        try:
+            passage_h = (analysis.eta - analysis.depart).total_seconds() / 3600
+            synoptic = tuple(fetch_synoptic_grids_sync(route, analysis.depart, passage_h))
+        except RoutingError as exc:
+            warn(f"synoptic chart data fetch failed ({exc})")
+        if synoptic:
+            try:
+                passage_h = (analysis.eta - analysis.depart).total_seconds() / 3600
+                panels = panels_for_chart_times(analysis.depart, passage_h, len(synoptic))
+                frontal = tuple(fetch_wpc_fronts_sync(panels))
+            except Exception as exc:
+                warn(f"frontal boundary data fetch failed ({exc})")
+
+    coastline_polys: list[list[tuple[float, float]]] | None = None
+    if synoptic:
+        charts_cfg = app.vessel.infra.charts
+        if charts_cfg is not None and charts_cfg.enabled:
+            osm_dir = charts_cfg.root / "osm_water"
+            if osm_dir.exists():
+                try:
+                    from .hydro.coast import coastline_for_bbox
+                    g = synoptic[0]
+                    coastline_polys = coastline_for_bbox(
+                        osm_dir,
+                        lat_min=min(g.lats), lat_max=max(g.lats),
+                        lon_min=min(g.lons), lon_max=max(g.lons),
+                    )
+                except Exception as exc:
+                    warn(f"coastline data load failed ({exc})")
+
     def read(path: Path | None) -> str | None:
         return path.read_text(encoding="utf-8") if path is not None else None
+
+    parker_text = read(getattr(args, "parker_file", None))
+    parker_note: str | None = None
+    if parker_text is None:
+        parker_text, parker_note = _parker_from_drop(args, warn)
 
     inputs = BriefingInputs(
         vessel=app.vessel,
@@ -351,8 +514,17 @@ def run_brief(args: argparse.Namespace) -> BriefResult:
         ciq_markdown=read(args.ciq_file),
         logistics_markdown=read(args.logistics_file),
         clock=clock,
-        parker_text=read(getattr(args, "parker_file", None)),
+        parker_text=parker_text,
+        parker_note=parker_note,
+        tidal_currents=tidal_currents,
         activecaptain_pois=ac_pois,
+        synoptic_grids=synoptic,
+        frontal_analyses=frontal,
+        coastline_polys=coastline_polys,
+        stops=stops,
+        restricted_crossings=restricted_crossings,
+        restricted_info=restricted_info,
+        land=land,
     )
     markdown = build_briefing(inputs)
 
@@ -367,9 +539,9 @@ def run_brief(args: argparse.Namespace) -> BriefResult:
             # NOTE: as of the code/ reorg this file actually lives under
             # Papers of Record/Beneteau/ (the old boat's folder) even though
             # it's a generic blank USPS form, not Beneteau-specific - flagged
-            # to the owner, not moved without approval. See CHECKPOINT.md.
-            template = args.float_plan_template or resolve_path(
-                args.config, "../../Papers of Record/Beneteau/float plan template.pdf"
+            # to the owner, not moved without his say-so. See CHECKPOINT.md.
+            template = args.float_plan_template or default_float_plan_template(
+                app, args.config
             )
             static = load_float_plan_config(fp_path)
             roster = load_crew_roster(crew_path)
@@ -386,7 +558,25 @@ def run_brief(args: argparse.Namespace) -> BriefResult:
         except FloatPlanError as exc:
             warn(f"float-plan fill failed ({exc})")
 
+    sa_cfg = app.vessel.infra.sa
+    ais_dest: str | None = None
+    if sa_cfg is not None and sa_cfg.enabled:
+        ais = resolve_ais_destination(getattr(args, "destination", None), route)
+        ais_dest = ais.text
+        if ais.note:
+            warn(ais.note)
+        crew_names = [c for c in (args.crew or "").split(",") if c.strip()]
+        sa_result = _sa_push(
+            sa_cfg,
+            route,
+            analysis,
+            destination=getattr(args, "destination", None),
+            pob=len(crew_names) or None,
+        )
+        if "error" in sa_result:
+            warn(f"SA route-plan push failed: {sa_result['error']}")
+
     return BriefResult(
         route=route, analysis=analysis, clock=clock, markdown=markdown, paths=paths,
-        warnings=warnings,
+        warnings=warnings, ais_destination=ais_dest,
     )

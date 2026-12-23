@@ -2,13 +2,20 @@
 Purpose: Every boundary passage-planner crosses - boat data, external APIs, sibling repos, files,
     the AI research subprocess, and its own web API - with contracts, failure behaviour and the
     counterparty for each.
-Version: v3 (2026-10-18) - boat-data status: Influx read switched off 10-07 (config), polar owner =
-    Ship's Automation (D-125); the SignalK re-point is what remains. v2 (2026-10-07) - rewritten for the rebuild-from-spec pass: the boat-data boundary now
-    describes Ship's Automation on boat-automation (the builder's stack and its InfluxDB are retired; the
+Version: v9 (2026-12-05) - v9: AIS destination limited to the characters Ship's Automation will send;
+    `ais_destination` in the /api/brief response.
+    v8 (2026-12-02) - v8: `stops` field on POST /api/brief (leg breaks, RT-D-16).
+    v7 (2026-11-22) - v7: AIS destination form field, people aboard (pob) in the route-plan push, who sets the A-100 voyage data (D-228). v6 (2026-11-12) - v6: WPC National Forecast Chart added to external APIs (WindSloth 06
+    Part B frontal boundaries). v5 (2026-11-11) - synoptic chart fetch path noted in Open-Meteo
+    forecast row (WindSloth 06). v4 (2026-11-11) - local chart store data source added (WindSloth Phase 1 chart
+    data pipeline); external data diagram updated. v3 (2026-10-18) - boat-data status: Influx read
+    switched off 10-07 (config), polar owner = Ship's Automation (D-125); the SignalK re-point is
+    what remains. v2 (2026-10-07) - rewritten for the rebuild-from-spec pass: the boat-data boundary now
+    describes Ship's Automation on boat-automation (the previous automation partner's stack and its InfluxDB are retired; the
     routing reads are not yet re-pointed - marked open), the web API is a complete endpoint table,
     stale path notes in sections 5/6 fixed, sources.toml's real role stated. v1 (2026-09-18..22, no
-    header) was framed around the the builder / your-pi-hostname coordination boundary.
-Scope: PRODUCTION - engineering wiki for passage-planner (
+    header) was framed around the the previous automation partner / your-pi-hostname coordination boundary.
+Scope: PRODUCTION - engineering wiki for passage-planner (D:/boat/routing/).
 Architecture: passage-planner documentation. Linked from Home.md. Process layout: Architecture.md;
     what happens to data inside: Logic-Flows.md; file formats: Data-Model.md.
 Invocation: n/a (reference doc)
@@ -21,7 +28,7 @@ backend. [Architecture](Architecture.md) covers process layout; [Logic Flows](Lo
 happens to data once it is inside; [Data Model](Data-Model.md) the file formats.
 
 ```
-   boat-automation (Pi, 192.168.1.10)         external public APIs (keyless HTTPS)
+   boat-automation (Pi, 192.168.1.21)         external public APIs (keyless HTTPS)
    Ship's Automation: SignalK :3000,           Open-Meteo forecast + marine, NHC, NGA MSI,
    history API :8090, rules engine :8200       NOAA CO-OPS / ENC, opentopodata GEBCO,
         |   (1) NOT READ today - re-point open  State Dept cadataapi
@@ -41,27 +48,27 @@ happens to data once it is inside; [Data Model](Data-Model.md) the file formats.
 ### What the boat runs now
 
 On 2026-10-06 the boat's automation Pi was rebuilt as **Ship's Automation** on host
-**boat-automation** (192.168.1.10). Relevant services (Ship's Automation decision D-117 and its
+**boat-automation** (192.168.1.21). Relevant services (Ship's Automation decision D-117 and its
 deploy docs; not this repo's code):
 
 | Service | Address | What it offers | Auth |
 |---|---|---|---|
-| SignalK | `http://192.168.1.10:3000` | live boat state (SignalK REST / websocket) | read-only access allowed; writes need a device token |
-| History read API | `http://192.168.1.10:8090` | `/api/signals`, `/api/latest?path=`, `/api/at?path=&t=`, `/api/series?path=&from=&to=&step=` over the boat's history (PostgreSQL + TimescaleDB; raw 30 days, 1-min rollups kept) | none (SELECT only, LAN + tailnet) |
-| Rules engine API | `http://192.168.1.10:8200` | alarms, modes (used by mx-inv's cockpit) | token for writes |
+| SignalK | `http://192.168.1.21:3000` | live boat state (SignalK REST / websocket) | read-only access allowed; writes need a device token |
+| History read API | `http://192.168.1.21:8090` | `/api/signals`, `/api/latest?path=`, `/api/at?path=&t=`, `/api/series?path=&from=&to=&step=` over the boat's history (PostgreSQL + TimescaleDB; raw 30 days, 1-min rollups kept) | none (SELECT only, LAN + tailnet) |
+| Rules engine API | `http://192.168.1.21:8200` | alarms, modes (used by mx-inv's cockpit) | token for writes |
 
-**The InfluxDB server this project used to read (`192.168.1.10:8086`, org `your-org`, bucket
-`boat`) no longer exists** - it was part of the previous automation stack (the previous automation builder's
+**The InfluxDB server this project used to read (`192.168.1.21:8086`, org `boat-auto`, bucket
+`boat`) no longer exists** - it was part of the previous automation stack (the previous automation partner's
 "your-pi-hostname") and was not carried into Ship's Automation.
 
 ### What passage-planner actually reads today (verified in code 2026-10-07)
 
 | Code | Points at | State |
 |---|---|---|
-| `influx.py` `InfluxReader` (Flux, `influxdb-client`) used by `service.resolve_polar()` for `polar_source = "derived"` | `[infra.influx].url` = `http://192.168.1.10:8086` (env `HYLAS_INFLUX_URL` overrides), token from env `HYLAS_INFLUX_TOKEN` | **dead endpoint, switched off 2026-10-07:** `config/vessel.toml` has `polar_source = "baseline"` and `[infra.influx] enabled = false`, so briefings use the PROVISIONAL `config/baseline.pol` without trying it (before that every briefing tried it, failed with `InfluxUnavailableError`, warned and fell back to the same file). Section 2 prints the polar path. |
+| `influx.py` `InfluxReader` (Flux, `influxdb-client`) used by `service.resolve_polar()` for `polar_source = "derived"` | `[infra.influx].url` = `http://192.168.1.21:8086` (env `PASSAGE_INFLUX_URL` overrides), token from env `PASSAGE_INFLUX_TOKEN` | **dead endpoint, switched off 2026-10-07:** `config/vessel.toml` has `polar_source = "baseline"` and `[infra.influx] enabled = false`, so briefings use the PROVISIONAL `config/baseline.pol` without trying it (before that every briefing tried it, failed with `InfluxUnavailableError`, warned and fell back to the same file). Section 2 prints the polar path. |
 | `service.export_polar()` (`export-polar`) | same | fails by design (no fallback) |
 | CLI `influx ping/measurements/position/latest` | same | fails; diagnostic only |
-| `[infra.signalk]` (`config.SignalKConfig`) | `https://signalk.your-pi-hostname.local`, `enabled = false` | parsed, **no code uses it** |
+| `[infra.signalk]` (`config.SignalKConfig`) | `https://signalk.your-pi-hostname`, `enabled = false` | parsed, **no code uses it** |
 | SignalK :3000 and history API :8090 on boat-automation | - | **not read by any routing code** |
 
 Consequences (status in [Roadmap](Roadmap.md)):
@@ -75,8 +82,8 @@ Consequences (status in [Roadmap](Roadmap.md)):
 2. **Step 7 calibration** (forecast current vs the boat's own SOG minus STW) was written against
    InfluxDB; it must be re-pointed to the history API (`/api/series` over the SOG and STW paths).
 3. **Config clean-up - Influx half done 2026-10-07** (`[infra.influx] enabled = false`,
-   `polar_source = "baseline"`). Still open: point `[infra.signalk]` at `http://192.168.1.10:3000`
-   (it still names the builder's external URL) and settle its credentials.
+   `polar_source = "baseline"`). Still open: point `[infra.signalk]` at `http://192.168.1.21:3000`
+   (it still names the previous automation partner's external URL) and settle its credentials.
 
 ### Contract the old read used (kept for the re-point and for reading old briefings)
 
@@ -106,33 +113,60 @@ Outbound GPX: `isochrone.to_gpx()` writes a solved path as a GPX 1.1 `<rte>` (`s
 ## (3) Inbound: external public APIs
 
 All keyless. Each degrades its own briefing section to PENDING (or one waypoint's value to `None`)
-on failure. **The URLs are constants in the modules; `config/sources.toml` is validated but not used
-by any fetcher** ([Data Model](Data-Model.md#configsourcestoml-config_version--1)).
+on failure. The URLs are constants in the modules (`sources.toml` was retired 2026-11-06).
 
 | Source | Endpoint | Used for | Module | Behaviour |
 |---|---|---|---|---|
-| Open-Meteo forecast | `api.open-meteo.com/v1/forecast` | hourly 10 m wind speed/direction/gust, MSL pressure at each fix; `models=gfs_seamless,ecmwf_ifs025` for `--compare`, `sweep` | `weather/openmeteo.py`, `weather/compare.py` | knots via `wind_speed_unit=kn`; 16-day horizon; retry/backoff; **throttles bursts** (seen as "not JSON" / "unreachable") |
+| Open-Meteo forecast | `api.open-meteo.com/v1/forecast` | hourly 10 m wind speed/direction/gust, MSL pressure at each fix; `models=gfs_seamless,ecmwf_ifs025` for `--compare`, `sweep`. Also: wide-area synoptic grids (±5° from route center, 1° step) for section 3e charts — `fetch_pressure_wind()` uses this endpoint only (no marine API call), halving HTTP requests for the synoptic fetch (RT-D-6) | `weather/openmeteo.py`, `weather/compare.py`, `weather/field.py` (synoptic grids) | knots via `wind_speed_unit=kn`; 16-day horizon; retry/backoff; **throttles bursts** (seen as "not JSON" / "unreachable") |
 | Open-Meteo marine | `marine-api.open-meteo.com/v1/marine` | wave height/direction/period, swell, `ocean_current_velocity` / `ocean_current_direction` (SMOC, about 8 km) | `weather/openmeteo.py` | current direction is "toward" (oceanographic) |
 | NHC | `nhc.noaa.gov/CurrentStorms.json`, `nhc.noaa.gov/xml/TWOAT.xml` | active systems (dead-reckoned forward, screened against the corridor) and the Atlantic outlook text | `weather/tropical.py` | retry/backoff |
 | NGA MSI | `msi.nga.mil/api/publications/broadcast-warn` | NAVAREA IV + HYDROLANT warnings within 75 NM of the route, SAR split out | `notices.py` | regex position extraction |
-| NOAA CO-OPS | station list + `api.tidesandcurrents.noaa.gov/api/prod/datagetter` | nearest tide station, high/low predictions | `hydro/tides.py` | station list cached 30 days in `var/cache/coops_stations.json` |
+| NOAA CO-OPS | station list + `api.tidesandcurrents.noaa.gov/api/prod/datagetter` | nearest tide station within `config/hydro.toml` `max_station_nm` (50 NM; none beyond it), high/low predictions | `hydro/tides.py` | station list cached 30 days in `var/cache/coops_stations.json` |
 | NOAA ENC Direct | `gis.charttools.noaa.gov/arcgis/rest/services/encdirect` (harbour/approach/coastal/general bands) | charted soundings near a waypoint, US waters only | `hydro/enc.py` | best effort |
 | opentopodata | `api.opentopodata.org/v1/gebco2020` | coarse depth triage (deep water or not) | `hydro/bathy.py` | <= 100 points/call, >= 1.1 s between calls (free tier) |
 | U.S. State Department | `cadataapi.state.gov/api/TravelAdvisories`, `/api/CountryTravelInformation` | advisory level/date/reason/link, embassy contact | `consular.py` | cached 24 h in `var/cache/state_dept/`; Cloudflare 429s on bursts (spaced, retried); sometimes serves an older edition, so fetched several times and the newest record per country wins; stale cache used with a note |
 
+| NOAA WPC National Forecast Chart | `wpc.ncep.noaa.gov/NationalForecastChart/mapdata/fronts{91..99}f.js` (no 97) | frontal boundaries (cold/warm/stationary/occluded/trough) for synoptic chart overlay in section 3e | `weather/fronts.py` | JS array-push format; 8 panels at ~12 h intervals; cached 6 h under `var/cache/fronts_*.json`; coverage ~20-58°N (Gulf + western Atlantic; Caribbean south of ~20°N generally not covered — RT-F-5); graceful degradation: unavailable → charts render without fronts |
 | Garmin ActiveCaptain | `activecaptain[-stage].garmin.com/community/thirdparty/api/v2/points-of-interest/{tiles,export}` | marinas, fuel, bridges, hazards, anchorages near the route (crowd-sourced) | `activecaptain/client.py` | tile-based SQLite export (not per-query REST); tiles cached 7 days under `var/cache/activecaptain/`; R-tree spatial query; `apikey` header; stage/production env; see [ActiveCaptain Integration](ActiveCaptain-Integration.md) |
 
 **Paid data:** none is used. Considered 2026-09-21: free winds and currents are good enough; money is
-better spent on a human forecaster (a marine forecaster, optional paste-in) and possibly a short
+better spent on a human forecaster (Chris Parker, optional paste-in) and possibly a short
 PredictWind term as a solver benchmark (Roadmap). A Copernicus Marine account exists as a fallback
 current source; nothing is built against it. the owner's Starlink/Windy subscriptions are outside this
 code.
+
+## (3a) Inbound: local chart store (`charts/`, optional)
+
+The chart data pipeline (WindSloth Phase 1, 2026-11-11) gives the obstacle checker local, offline
+access to nautical chart data. The chart store lives **outside the repo** at `charts/`
+(configured via `[infra.charts].charts_root` in `vessel.toml`). It is purely additive — the
+briefing works exactly as before without it; when present, local depth supplements the remote
+NOAA ENC / opentopodata queries listed in (3).
+
+| Dataset | Location in store | Reader module | Dep |
+|---|---|---|---|
+| NOAA ENC (S-57 cells) | `noaa_enc/ENC_ROOT/` | `hydro/enc_local.py` | pyogrio (bundles GDAL) |
+| GEBCO 2024 bathymetry | `gebco/` | `hydro/bathy_local.py` | netCDF4 |
+| OSM water polygons | `osm_water/water-polygons-split-4326/` | `hydro/coast.py` | pyogrio + shapely |
+
+Download: `hydro/data_sync.py` (OSM water, GEBCO) and `hydro/enc_sync.py` (NOAA S-57 catalogue).
+Both write manifests and use conditional GET / change detection.
+
+Query: `hydro/obstacles.py` (`ObstacleQuery`) combines all three readers with area-based rules
+(RT-D-5) and returns an `ObstacleReport` to `assess.py`. Each waypoint is classified into an area
+(US, BAHAMAS_TC, ANTILLES, OFFSHORE) with area-appropriate depth/obstacle rules.
+
+Optional dependencies: `pip install "passage-planner[charts]"` (pyogrio, netCDF4, rtree). Without
+them the modules degrade to returning `None` / empty lists — no crash. The `[infra.charts]`
+section in `vessel.toml` is also optional; absent = no local queries attempted.
+
+Full design: [Chart Data Pipeline](Chart-Data-Pipeline.md).
 
 ## (4) Inbound: pasted text (no fetch, by design)
 
 | Paste | Where | Parsed by | Result |
 |---|---|---|---|
-| a marine forecaster / MWXC "Wx Update" email | CLI `brief --parker-file FILE` (no web box yet) | `marine_forecaster.py` | sections (TROPICS ... SWELLS) and the WIND section's peak knots, compared against the model peak; briefing 3d |
+| Chris Parker / MWXC "Wx Update" email | CLI `brief --parker-file FILE` (no web box yet) | `chris_parker.py` | sections (TROPICS ... SWELLS) and the WIND section's peak knots, compared against the model peak; briefing 3d |
 | MarineTraffic vessel Overview page text | Fleet form "Look up this boat" -> `POST /api/fleet/lookup` | `boat_lookup.parse_marinetraffic` | MMSI, call sign, flag, LOA, beam |
 | ORC Sailboat Data certificate text | same | `boat_lookup.parse_orc` | LOA, beam, draft, displacement, and a polar from the VPP table |
 
@@ -143,7 +177,7 @@ shows, and nothing is saved until the form's Save.
 
 Read-only `sqlite3.connect("file:<path>?mode=ro", uri=True)`; no import of mx-inv code (schema
 coupling only). Path `[infra.ops_panel].db_path` = `../mx-inv/vessel_local.db` (resolves to
-` correct since 2026-09-18). One query:
+`path/to/vessel-ops/vessel_local.db`, correct since 2026-09-18). One query:
 `SELECT system, task_name, period, interval_type, last_completed_date FROM tasks WHERE task_kind =
 'recurring'`. `interval_type` `days` -> dated; `use` -> "every passage"; `hrs` -> listed, not dated
 (engine hours not known to routing). Failure -> `OpsPanelError` -> warning, section 7c PENDING.
@@ -170,7 +204,8 @@ auth. Errors: FastAPI `{"detail": "..."}` with the status below.
 | Method + path | Request | Response | Errors |
 |---|---|---|---|
 | `GET /api/health` | - | `{"status":"ok"}` (touches nothing; container healthcheck) | - |
-| `POST /api/brief` | multipart: `route` (GPX file), `depart` (required, ISO or local), `speed` (6.5), `country` (comma-joined), `crew` (comma list), `watch_hours` (6), `logistics_markdown`, `float_plan`, `float_plan_crew`, `food_days`, `fleet` (ids), `compare`, `no_tropical`, `no_tides`, `no_notices`, `no_maintenance`, `no_advisories`, `no_papers`; files `papers_file`, `depths_file`, `ciq_file`, `comms_config` | `{id, route_name, total_nm, duration_h, sailing_fraction, total_fuel_gal, depart, eta (localized labels), warnings[], markdown, files[]}` | 400 `RoutingError` (bad GPX, bad depart, config) |
+| `POST /api/brief` | multipart: `route` (GPX file), `depart` (required, ISO or local), `speed` (6.5), `country` (comma-joined), `destination` (AIS destination text; the form pre-fills it from the last arrival stop; blank = last waypoint name; reduced for the push as under "AIS destination text" below), `crew` (comma list; its length is the people-aboard count pushed to Ship's Automation), `watch_hours` (6), `stops` (picked stop labels, one per line; they break section 4 into passage legs), `logistics_markdown`, `float_plan`, `float_plan_crew`, `food_days`, `fleet` (ids), `compare`, `no_tropical`, `no_tides`, `no_notices`, `no_maintenance`, `no_advisories`, `no_papers`; files `papers_file`, `depths_file`, `ciq_file`, `comms_config` | `{id, route_name, total_nm, duration_h, sailing_fraction, total_fuel_gal, depart, eta (localized labels), warnings[], ais_destination (what the route plan was given; null = push off), markdown, files[]}` | 400 `RoutingError` (bad GPX, bad depart, config) |
+| *(side effect of every `POST /api/brief`)* | `sa_push.push_route_plan`: `POST http://192.168.1.21:8200/route-plan` (`[infra.sa]`, bearer `ENGINE_SA_TOKEN`) with `{route_name, destination, departure, eta, waypoints, legs, total_nm, total_fuel_gal, pob}`; never raises (a failure becomes a briefing warning). The engine stores the plan and publishes `navigation.destination.*` to SignalK (cockpit displays). The A-100's voyage data is NOT set by this push: the crew sends it with one tap on mx-inv's landing-page card (engine `POST /departure/vsd {from_plan: true}`, D-228) | `{stored, signalk_writes[]}` | warning in `warnings[]` |
 | `GET /api/brief/{id}/download/{kind}` | kind from `files[]` (`md`, `html`, `docx`, float-plan) | the file | 404 unknown run/kind or file gone (run index is in memory) |
 | `GET /api/crew` | - | `[{key, name, phone, gender, dob, plb_uin}]` from `crew.toml` | - |
 | `GET /api/logistics-template?ports=&route_name=` | ports newline/semicolon/comma separated | `{markdown}` | 400 no ports |
@@ -194,6 +229,16 @@ auth. Errors: FastAPI `{"detail": "..."}` with the status below.
 | `GET /api/comms` | - | flat `{starlink_plan, starlink_billing_cycle_day, starlink_priority_gb, starlink_ocean_mode_usd_per_gb, starlink_notes, tmobile_*, maya_esim_*, router_*}` | 500 |
 | `PUT\|POST /api/comms` | same flat shape | same | 400 |
 | `GET /` (and assets) | - | `frontend/dist` (StaticFiles, html=True) when built | - |
+
+**AIS destination text** (`sa_push.ais_text` / `resolve_ais_destination`): upper case, at most 20
+characters, only `A-Z 0-9 space . - / ( ) ' & + : < > # ?`. Ship's Automation refuses to send AIS voyage
+data holding anything else (it stores the plan but will not broadcast it; same set as mx-inv's card,
+MX-D-013). Accents are dropped, typographic dashes and apostrophes become `-` and `'`, every other
+character (the comma included) becomes a space. The same applies to the last-waypoint-name fallback;
+nothing usable gives that fallback, then `UNKNOWN`. A change beyond case, spacing or length is a
+briefing warning, and the web form previews it under the field (`frontend/src/aisDestination.ts`, a
+mirror of the Python; shared cases in `tests/fixtures/ais_destination_cases.json`, run by pytest and
+`node checks/aisDestination.check.ts`). Waypoint and leg names in the plan are not filtered.
 
 Every write endpoint has a POST twin because the mx-inv proxy forwarded only GET/POST until
 2026-09-21; the proxy now forwards PUT and DELETE as well (mx-inv commit `b54d8c5`, in the live

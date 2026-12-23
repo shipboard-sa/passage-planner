@@ -40,7 +40,7 @@ def _app(tmp_path: Path) -> AppConfig:
 
 
 def test_boat_id_is_a_slug() -> None:
-    assert boat_id("SV Example Buddy") == "sv_example_buddy"
+    assert boat_id("SV Steel Breeze") == "sv_steel_breeze"
     assert boat_id("  S/V  Blue-Mono!! ") == "sv_blue_mono"
     assert boat_id("!!!") == ""
 
@@ -92,17 +92,17 @@ def test_invalid_boats_are_refused_with_a_useful_message(
 
 def test_call_sign_is_uppercased_and_polar_file_round_trips() -> None:
     b = fleet.boat_from_dict({
-        "name": "SV Example Buddy", "draft_ft": 14, "air_draft_ft": 90,
-        "call_sign": "xyz0000", "polar_file": "polars/sv_example_buddy.pol",
+        "name": "SV Steel Breeze", "draft_ft": 14, "air_draft_ft": 90,
+        "call_sign": "XXXXXXX", "polar_file": "polars/sv_steel_breeze.pol",
     })
-    assert b.call_sign == "XYZ0000"
-    assert b.polar_file == "polars/sv_example_buddy.pol"
-    assert fleet.boat_to_dict(b)["call_sign"] == "XYZ0000"
+    assert b.call_sign == "XXXXXXX"
+    assert b.polar_file == "polars/sv_steel_breeze.pol"
+    assert fleet.boat_to_dict(b)["call_sign"] == "XXXXXXX"
 
 
 def test_lifting_keel_keeps_both_drafts_and_a_non_lifting_boat_drops_the_up_draft() -> None:
     lifting = fleet.boat_from_dict({
-        "name": "SV Example Buddy", "draft_ft": 14, "draft_up_ft": 8, "lifting_keel": True,
+        "name": "SV Steel Breeze", "draft_ft": 14, "draft_up_ft": 8, "lifting_keel": True,
         "air_draft_ft": 90,
     })
     assert lifting.keel_up_known and lifting.effective_shallow_draft_ft == 8
@@ -118,7 +118,7 @@ def test_lifting_keel_keeps_both_drafts_and_a_non_lifting_boat_drops_the_up_draf
 def test_missing_file_means_the_vessel_toml_boats_are_the_fleet(tmp_path: Path) -> None:
     app = _app(tmp_path)
     seeded = fleet.load_fleet(fleet.library_path(tmp_path), app.vessel.buddy_boats)
-    assert [b.name for b in seeded] == ["SV Example Buddy"]
+    assert [b.name for b in seeded] == ["SV Steel Breeze"]
     assert seeded[0].usual_companion  # a vessel.toml boat has always travelled with us
 
 
@@ -211,7 +211,7 @@ def test_select_default_solo_and_named() -> None:
 
 def test_apply_fleet_replaces_the_vessel_toml_buddy_boats(tmp_path: Path) -> None:
     app = _app(tmp_path)
-    assert [b.name for b in fleet.apply_fleet(app).vessel.buddy_boats] == ["SV Example Buddy"]
+    assert [b.name for b in fleet.apply_fleet(app).vessel.buddy_boats] == ["SV Steel Breeze"]
     assert fleet.apply_fleet(app, []).vessel.buddy_boats == ()  # solo, even with a seed
     fleet.save_fleet(fleet.library_path(tmp_path), [
         fleet.boat_from_dict(_cat()), fleet.boat_from_dict(_mono()),
@@ -219,10 +219,10 @@ def test_apply_fleet_replaces_the_vessel_toml_buddy_boats(tmp_path: Path) -> Non
     chosen = fleet.apply_fleet(app, ["sv_blue_mono"]).vessel.buddy_boats
     assert [b.name for b in chosen] == ["SV Blue Mono"]
     # the original app is untouched
-    assert [b.name for b in app.vessel.buddy_boats] == ["SV Example Buddy"]
+    assert [b.name for b in app.vessel.buddy_boats] == ["SV Steel Breeze"]
 
 
-def test_shipped_config_seed_has_example_buddy_as_a_usual_monohull() -> None:
+def test_shipped_config_seed_has_steel_breeze_as_a_usual_monohull() -> None:
     sb = load(ROOT / "config").vessel.buddy_boats[0]
-    assert isinstance(sb, BuddyBoat) and sb.id == "sv_example_buddy"
+    assert isinstance(sb, BuddyBoat) and sb.id == "sv_steel_breeze"
     assert sb.hull == "monohull" and sb.usual_companion

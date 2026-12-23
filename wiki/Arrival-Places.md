@@ -1,7 +1,8 @@
 <!--
 Purpose: Design and maintenance notes for the Caribbean arrival-places pick list and the "Arrival & stops" picker in the web form.
-Version: v3 (2026-10-07) - status refreshed: stop roles (check in / check out / fuel) on picked stops, unlisted-place tracking dropped by the owner 2026-09-22, counts re-checked against the file. v2 (2026-09-21) - schema, loader, merge tooling, API and picker built; all three tranches researched (310 places, 34 countries), awaiting the skipper's review.
-Scope: PRODUCTION - documents a live part of passage-planner (
+Version: v4 (2026-12-02) - v4: picked stops break the briefing's section 4 into passage legs (RT-D-16).
+    v3 (2026-10-07) - status refreshed: stop roles (check in / check out / fuel) on picked stops, unlisted-place tracking dropped by the owner 2026-09-22, counts re-checked against the file. v2 (2026-09-21) - schema, loader, merge tooling, API and picker built; all three tranches researched (310 places, 34 countries), awaiting the skipper's review.
+Scope: PRODUCTION - documents a live part of passage-planner (D:/boat/routing/).
 Architecture: routing subsystem. Data file data/arrival_places.toml, loaded by src/passage_planner/arrival.py, served by backend/main.py (/api/arrival-places), consumed by frontend/src/ArrivalPicker.tsx (hosted in App.tsx). Orthogonal to ciq/ (country dossier) and logistics.py (per-port research).
 Invocation: n/a (reference doc); the data file is validated/merged with `python -m passage_planner.arrival [merge] data/arrival_places.toml [FILE.toml ...]`.
 -->
@@ -47,6 +48,9 @@ The label shown in the picker (and used as the port name everywhere downstream) 
   Each chosen stop can be marked **Check in**, **Check out** or **Fuel**; the role is sent to the
   researcher (`roles`, `research.STOP_ROLES`) so it looks for the clearance office, outbound
   clearance or fuel-dock details respectively.
+- **Leg breaks** in the briefing: the picked labels go to `POST /api/brief` as `stops` (CLI:
+  `brief --stop`), and section 4 breaks the route at each one it passes within 10 NM
+  (Logic-Flows.md "Passage legs and stops"). A place's lat/lon therefore decides where a leg ends.
 - **Destination country** for the arrival dossier (`--to`): derived from the chosen stops, no
   longer typed. Countries outside `ciq/`'s built-in seven get its "fill from official
   sources" checklist. Automated arrival/immigration research for them was dropped from tracking
@@ -120,3 +124,12 @@ plus its map) and Noonsite's piracy and security page, and reports the count of 
 framed as awareness, never a verdict: "no reports found in <period>" is not "safe", and the prompt
 forbids saying otherwise. Kept in the just-in-time research, not in this list, because incident
 reports change week to week.
+
+## Diving and Ciguatera fields (standard, 2026-11-26)
+
+Two more checked fields, decided RT-D-15. **Diving** lists SSI dive centers first and PADI shops only
+where no SSI shop exists (contact, boat vs shore dives, notable sites, pickup at anchor, moorings),
+and is `n/a` where diving is impractical. **Ciguatera** reports published advisories and the
+reef-predator species to avoid (barracuda, moray, grouper, snapper, amberjack) with source and date;
+the prompt forbids saying local fish is safe. A hand-researched reference for the Port B to Luperon
+route is `K:\Library\reference\dive-shops-route-guide.md`.

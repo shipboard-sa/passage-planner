@@ -1,13 +1,32 @@
+.venv/
 __pycache__/
 *.pyc
-*.egg-info/
-.venv/
+.mypy_cache/
+.ruff_cache/
 .pytest_cache/
-*.db
-var/
-routes/
+var/*.jsonl
+var/grib/
+var/briefings/
+var/cache/
+var/legs/
+var/logistics/
+var/arrival_review/
+var/web_briefings/
+var/web_uploads/
+var/mfd_test/
+var/polar_baseline.pol
+# secrets never belong in the tree - tokens come from the environment
+*.env
+
+*.egg-info/
+build/
 dist/
-node_modules/
-config/papers.toml
-CHECKPOINT.md
-CLAUDE.md
+
+# frontend/ (Vite + React)
+frontend/node_modules/
+frontend/dist/
+
+# Chris Parker subscriber emails: never committed (drop folder + local samples)
+var/parker/
+var/parker_samples/
+var/model_verify/

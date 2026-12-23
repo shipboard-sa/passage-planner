@@ -1,0 +1,23 @@
+{
+  "_header": "Purpose: AIS destination clean-up cases [entered, result, characters reported as changed], shared by tests/test_sa_push.py and frontend/checks/aisDestination.check.ts so the form preview and the push agree. Version: v1 (2026-12-05). Scope: STANDALONE UTILITY - test data. Invocation: read by those two tests.",
+  "cases": [
+    ["st petersburg", "ST PETERSBURG", []],
+    ["  Salt   Pond  Thompson Bay Long Island", "SALT POND THOMPSON B", []],
+    ["Fort Myers, FL", "FORT MYERS FL", [","]],
+    ["Fort Myers,FL", "FORT MYERS FL", [","]],
+    ["NASSAU*00", "NASSAU 00", ["*"]],
+    ["$!\\^~@;\"_=%[]{}|`", "", ["$", "!", "\\", "^", "~", "@", ";", "\"", "_", "=", "%", "[", "]", "{", "}", "|", "`"]],
+    [".-/()'&+:<>#?", ".-/()'&+:<>#?", []],
+    ["abc xyz 0123456789", "ABC XYZ 0123456789", []],
+    ["Café Île", "CAFE ILE", ["é", "Î"]],
+    ["Café", "CAFE", ["́"]],
+    ["Nassau – BS", "NASSAU - BS", ["–"]],
+    ["George’s Cay", "GEORGE'S CAY", ["’"]],
+    ["Nas​sau", "NASSAU", ["​"]],
+    ["A\u0000B\tC\r\nD", "A B C D", ["\u0000"]],
+    ["Marsh Harbour Abaco, BS", "MARSH HARBOUR ABACO", [","]],
+    ["ABCDEFGHIJKLMNOPQRS T", "ABCDEFGHIJKLMNOPQRS", []],
+    ["", "", []],
+    ["   ", "", []]
+  ]
+}

@@ -27,7 +27,7 @@ jobs:
   image:
     # Builds the Docker image (spec v5) and checks it starts as the stack's
     # non-root UID with an empty var/ mount. Nothing is pushed until the
-    # registry is decided with Colin.
+    # registry is decided with the previous automation partner.
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7

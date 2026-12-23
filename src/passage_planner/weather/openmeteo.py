@@ -2,7 +2,9 @@
 
 Purpose: fetch wind/wave/current forecasts along a route's timed fixes from
     Open-Meteo's forecast + marine APIs.
-Version: v2 (2026-09-22) - added ocean_current_velocity/direction to the
+Version: v4 (2026-12-23) - public get_json() for the ensemble API (departure trade).
+    v3 (2026-12-02) - fetch_pressure_wind_series(): several times from one
+    request per location (RT-D-17). v2 (2026-09-22) - added ocean_current_velocity/direction to the
     marine fetch (weather-routing step 2); `_marine_params` now also sends
     `wind_speed_unit=kn` (verified live: converts current velocity too).
 Scope: PRODUCTION - passage-planner's primary weather source.
@@ -30,7 +32,7 @@ companion and does not touch that pipeline.
 from __future__ import annotations
 
 import asyncio
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 
 import httpx
@@ -149,6 +151,58 @@ class OpenMeteoClient:
             for m, pts in per_model.items()
         }
 
+    async def fetch_pressure_wind(
+        self,
+        fixes: list[TimedFix],
+        route_name: str,
+        *,
+        client: httpx.AsyncClient | None = None,
+    ) -> RouteForecast:
+        """Forecast-only fetch for pressure and wind (no marine API).
+
+        Used by the synoptic chart grid fetch where wave/current data is not
+        needed and halving the API calls reduces 429 risk.
+        """
+        if not fixes:
+            raise ValueError("fixes is empty")
+        self._check_horizon(fixes)
+
+        own = client is None
+        http = client or httpx.AsyncClient(timeout=self.config.timeout_s)
+        try:
+            points: list[ForecastPoint] = []
+            for chunk in _chunk(fixes, self.config.max_points_per_request):
+                payload = await self._get_json(http, _FORECAST_URL, self._forecast_params(chunk))
+                blocks = _as_blocks(payload, len(chunk), "forecast")
+                for fix, block in zip(chunk, blocks, strict=True):
+                    fc_h = _hourly(block, "forecast")
+                    fc_times = _times(fc_h)
+                    points.append(ForecastPoint(
+                        cumulative_nm=fix.cumulative_nm,
+                        leg_index=fix.leg_index,
+                        lat=fix.lat,
+                        lon=fix.lon,
+                        valid_time=fix.eta.astimezone(UTC),
+                        source="open-meteo",
+                        model=self.config.model,
+                        provenance_tier=self.config.provenance_tier,
+                        wind_speed_kn=_interp(fc_times, _vals(fc_h, "wind_speed_10m"), fix.eta),
+                        wind_from_deg=_interp(
+                            fc_times, _vals(fc_h, "wind_direction_10m"), fix.eta
+                        ),
+                        wind_gust_kn=_interp(fc_times, _vals(fc_h, "wind_gusts_10m"), fix.eta),
+                        pressure_hpa=_interp(fc_times, _vals(fc_h, "pressure_msl"), fix.eta),
+                    ))
+        finally:
+            if own:
+                await http.aclose()
+
+        return RouteForecast(
+            route_name=route_name,
+            issued=datetime.now(UTC),
+            points=tuple(points),
+        )
+
     # -- request building --------------------------------------------------
 
     def _date_range(self, fixes: list[TimedFix]) -> tuple[str, str]:
@@ -194,7 +248,54 @@ class OpenMeteoClient:
                 f"only run to +{_MAX_HORIZON_DAYS} days"
             )
 
+    async def fetch_pressure_wind_series(
+        self,
+        locations: list[tuple[float, float]],
+        times: list[datetime],
+        *,
+        client: httpx.AsyncClient | None = None,
+    ) -> list[list[ForecastPoint]]:
+        """Pressure and wind at every location for each of ``times``, from ONE request
+        spanning the whole date range, so a location is asked for once however many times
+        are wanted. Returns one list of points (in ``locations`` order) per time."""
+        if not locations or not times:
+            raise ValueError("locations and times must not be empty")
+        fixes = [
+            TimedFix(cumulative_nm=float(i), lat=lat, lon=lon, eta=min(times), leg_index=0)
+            for i, (lat, lon) in enumerate(locations)
+        ]
+        last = replace(fixes[0], eta=max(times))
+        self._check_horizon([last])
+        params = self._forecast_params([*fixes, last])
+        params["latitude"] = ",".join(f"{f.lat:.4f}" for f in fixes)
+        params["longitude"] = ",".join(f"{f.lon:.4f}" for f in fixes)
+
+        own = client is None
+        http = client or httpx.AsyncClient(timeout=self.config.timeout_s)
+        try:
+            payload = await self._get_json(http, _FORECAST_URL, params)
+        finally:
+            if own:
+                await http.aclose()
+
+        out: list[list[ForecastPoint]] = [[] for _ in times]
+        for fix, block in zip(fixes, _as_blocks(payload, len(fixes), "forecast"), strict=True):
+            hourly = _hourly(block, "forecast")
+            sampled = _times(hourly)
+            for k, when in enumerate(times):
+                out[k].append(_wind_point(
+                    replace(fix, eta=when), hourly, sampled,
+                    self.config.model, self.config.provenance_tier,
+                ))
+        return out
+
     # -- HTTP with retry -------------------------------------------------
+
+    async def get_json(
+        self, http: httpx.AsyncClient, url: str, params: dict[str, str]
+    ) -> object:
+        """Public GET-with-retry for other Open-Meteo endpoints (the ensemble API)."""
+        return await self._get_json(http, url, params)
 
     async def _get_json(
         self, http: httpx.AsyncClient, url: str, params: dict[str, str]

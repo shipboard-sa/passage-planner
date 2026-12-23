@@ -1,0 +1,8 @@
+# Purpose: Distance cap for tide and tidal-current station lookups (RT-D-31).
+# Version: v1 (2026-12-23)
+# Scope: PRODUCTION - read by passage_planner.hydro.tides.load_max_station_nm
+#   (tides, via assess_route; currents, via service._fetch_tidal_currents).
+# Architecture: routing config. Beyond the cap the briefing says "no tide or
+#   current prediction here" instead of using a far-away station.
+# Invocation: n/a (read at each briefing; a Python restart is not needed for this file).
+max_station_nm = 50.0

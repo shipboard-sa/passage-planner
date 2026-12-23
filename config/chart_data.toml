@@ -1,0 +1,36 @@
+# Bulk chart datasets fetched by `python -m passage_planner.hydro.data_sync`.
+#
+# Each [[source]] with enabled = true (the default) is fetched into
+# <charts_root>/<dest>. Set enabled = false to skip a source.
+# VERIFY: check the download URL is current before the first run.
+
+[[source]]
+name = "osm_water"
+url  = "https://osmdata.openstreetmap.de/download/water-polygons-split-4326.zip"
+kind = "zip"
+dest = "osm_water"
+note = "OpenStreetMap land/water mask, WGS84, ~1 GB. ODbL licence."
+
+[[source]]
+name    = "gebco"
+url     = "https://dap.ceda.ac.uk/bodc/gebco/global/gebco_2026/ice_surface_elevation/netcdf/GEBCO_2026.zip?download=1"
+kind    = "zip"
+dest    = "gebco"
+note    = "GEBCO 2026 global bathymetry grid, netCDF, ~4 GB zip / ~7 GB unzipped."
+enabled = true
+
+[[source]]
+name    = "ncds_florida"
+url     = "https://distribution.charts.noaa.gov/ncds/Baseline_Florida.zip"
+kind    = "zip"
+dest    = "ncds"
+note    = "NOAA Chart Display Service tiles — Florida. VERIFY link."
+enabled = false
+
+[[source]]
+name    = "ncds_puerto_rico"
+url     = "https://distribution.charts.noaa.gov/ncds/Baseline_PuertoRico.zip"
+kind    = "zip"
+dest    = "ncds"
+note    = "NOAA Chart Display Service tiles — Puerto Rico & USVI. VERIFY link."
+enabled = false

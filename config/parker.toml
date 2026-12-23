@@ -1,0 +1,30 @@
+# Purpose: the ONE place for Chris Parker (MWXC) email format patterns, confidence rules and the freshness window.
+# Version: v1 (2026-12-23)
+# Scope: PRODUCTION - read by src/passage_planner/chris_parker.py and parker_ingest.py. Missing or invalid file = built-in defaults (same values).
+# Architecture: passage-planner config; edit here when MWXC changes its layout, no code change needed.
+# Invocation: n/a (loaded at import; restart routing after an edit)
+
+[sections]
+# Section header words, matched case-insensitively at line start (markdown ** # _ decoration allowed), followed by an optional detail up to a colon.
+known = ["TROPICS", "ASCAT", "BUOYS", "IMAGERY", "SYNOPSIS", "OUTLOOK", "SUGGEST", "PRECIP", "WIND", "SWELLS"]
+# Sections whose knot figures count as "the wind".
+wind = ["WIND"]
+
+[wind]
+# A knot figure: number + one of these unit words (k is MWXC's own notation), or a bare gust after g (e.g. 16g20).
+units = ["k", "kt", "kts", "knot", "knots"]
+bare_gust = true
+# A peak outside this range is treated as a mis-parse, never shown as a comparison.
+sane_min_kn = 3.0
+sane_max_kn = 80.0
+
+[confidence]
+# 0..1. 0.6 for a WIND section with sane figures + 0.1 per other known section (max 4). Below min_parsed the comparison is skipped
+# and Parker's raw text is shown verbatim with "not parsed - format changed".
+min_parsed = 0.8
+min_text_chars = 40
+
+[freshness]
+# Newest drop-folder text newer than this many hours is used by briefing 3d and the dashboard.
+# 48 h: MWXC issues daily in season and a regional wind forecast older than two days is already a different forecast.
+window_hours = 48

@@ -1,10 +1,15 @@
 <!--
-Purpose: How hylas-routing integrates Garmin's ActiveCaptain Community API for marina, fuel, bridge,
+Purpose: How passage-planner integrates Garmin's ActiveCaptain Community API for marina, fuel, bridge,
     hazard and anchorage data along a passage route.
-Version: v1 (2026-11-06) - initial build: tile-based SQLite export model, data schema, briefing
+Version: v6 (2026-12-02) - section 4 leg blocks list only their own bridges and hazards (RT-F-23).
+    v5 (2026-12-02) - 5c renders again; diesel table and transient list are in section 7 (RT-F-18).
+    v4 (2026-12-02) - transient-dockage list restored, in section 5 (RT-F-17).
+    v3 (2026-12-02) - diesel / gas read from fuel.priceList; fuel table behaviour (RT-F-16).
+    v2 (2026-12-02) - POI type numbering corrected (RT-F-15), diesel gap noted (RT-F-16).
+    v1 (2026-11-06) - initial build: tile-based SQLite export model, data schema, briefing
     wiring (sections 5c and 7a-ii/7b), configuration, API workflow, limitations.
-Scope: PRODUCTION - engineering wiki for hylas-routing (D:/boat/routing/).
-Architecture: hylas-routing documentation. Linked from Home.md.
+Scope: PRODUCTION - engineering wiki for passage-planner (D:/boat/routing/).
+Architecture: passage-planner documentation. Linked from Home.md.
 Invocation: n/a (reference doc)
 -->
 
@@ -15,7 +20,7 @@ database: boaters add and update markers for marinas, fuel docks, bridges, hazar
 boat ramps, inlets, locks and more. The data is the same content visible in the free ActiveCaptain
 web and mobile apps and on Garmin chartplotters.
 
-hylas-routing uses the **ActiveCaptain Community third-party API** to download tile-based SQLite
+passage-planner uses the **ActiveCaptain Community third-party API** to download tile-based SQLite
 exports covering the route corridor, then queries them locally for POIs near each waypoint. The
 results feed into briefing sections 5 (bridge clearances, hazards) and 7 (fuel stops, transient
 dockage). No Garmin device or subscription is required to use the API.
@@ -87,26 +92,37 @@ Each tile is a standalone SQLite database. The tables queried by `activecaptain/
 | `rIndex` | `id`, `minLat`, `maxLat`, `minLon`, `maxLon` | R-tree spatial index; coordinates in Garmin semicircles |
 | `navigation` | `id`, `labeled` (JSON), `sectionNote` (JSON), `distanceUnit` | depth, tide, current, bridge type/height, restrictions |
 | `contact` | `id`, `phone`, `vhfChannel` | |
-| `fuel` | `id`, `dieselPrice`, `gasPrice`, `currency`, `volumeUnit`, `yesNo` (JSON), `labeled` (JSON), `sectionNote` (JSON), `distanceUnit` | |
+| `fuel` | `id`, `dieselPrice`, `gasPrice`, `currency`, `priceList` (JSON), `yesNo` (JSON), `labeled` (JSON), `sectionNote` (JSON), `distanceUnit` | `priceList` says which fuels are sold |
 | `dockage` | `id`, `labeled` (JSON), `sectionNote` (JSON), `distanceUnit` | total/transient slips, max LOA/beam |
 | `reviews` | `markerId`, `rating` | aggregated for average rating and count |
 | `translations` | `id`, `langId`, `translation` | resolves `fieldTextHandle` IDs in JSON fields; `langId=1` = English |
 
 ### POI type bitmask
 
+Garmin's `ACDB_type_type` (SDK `Include/Public/ACDB_pub_types.h`). v1 of this page and of the code had
+these wrong (RT-F-15).
+
 ```python
-MARINA     =    1
-HAZARD     =    2
-ANCHORAGE  =    4
-BOAT_RAMP  =    8
-BUSINESS   =   16
-COMMUNITY  =   32
-INLET      =   64
-LOCK       =  128
-DAM        =  256
+UNKNOWN    =    1
+ANCHORAGE  =    2
+HAZARD     =    4
+MARINA     =    8
+BOAT_RAMP  =   64
+BUSINESS   =  128
+INLET      =  256
 BRIDGE     =  512
-FERRY      = 1024
+LOCK       = 1024
+DAM        = 2048
+FERRY      = 4096
 ```
+
+### Fuel availability and price
+
+Which fuels a marina sells is in `fuel.priceList` (RT-F-16): one item per fuel, `fieldTextHandle`
+resolving to "Diesel" or "Gas", `value` = `Yes` / `No` / `Unknown`. Only `Yes` counts; a non-zero
+`dieselPrice` / `gasPrice` also counts. A priced item adds `price`, `priceDate` and
+`pricingUnitTextHandle` ("per gallon" / "per liter"); the briefing shows `dieselPrice` with
+`currency` and that unit.
 
 ### JSON field encoding
 
@@ -138,12 +154,12 @@ All frozen dataclasses with `slots=True`:
 | `HazardInfo` | `marker_id`, `name`, `lat`, `lon`, `navigation` | navigational hazards |
 | `AnchorageInfo` | `marker_id`, `name`, `lat`, `lon`, `navigation`, `rating`, `review_count` | anchorages |
 | `ContactInfo` | `phone`, `vhf_channel` | |
-| `FuelInfo` | `has_diesel`, `has_gas`, `diesel_price`, `gas_price`, `currency`, `fuel_depth_ft`, `notes` | |
+| `FuelInfo` | `has_diesel`, `has_gas`, `diesel_price`, `gas_price`, `currency`, `diesel_price_unit`, `fuel_depth_ft`, `notes` | |
 | `DockageInfo` | `total_slips`, `transient_slips`, `loa_max_ft`, `beam_max_ft`, `notes` | |
 | `NavigationInfo` | `depth_low_water_ft`, `tide`, `current`, `bridge_type`, `bridge_closed_height_ft`, `restriction_notes`, `navigational_notes` | |
 | `ServiceFlags` | `fuel_station`, `repair`, `grocery`, `restaurant`, `retail`, `restrooms`, `taxi_launch`, `dealer`, `boat_ramp` | decoded from `searchFilter` bitmask |
 
-## Module layout (`src/hylas_routing/activecaptain/`)
+## Module layout (`src/passage_planner/activecaptain/`)
 
 | File | Role |
 |---|---|
@@ -179,22 +195,27 @@ renders without AC data, same as before the integration existed.
 
 ### What renders (`briefing.py`)
 
-**Section 5c — Bridge clearances & hazards (ActiveCaptain)**
+**Section 5c — Bridge clearances & hazards (ActiveCaptain)** (not rendered from `b1b66c7`, 2026-11-26,
+to 2026-12-02, RT-F-18)
 
 A table of bridges near the route with closed height compared against the fleet's required
 clearance (air draft + buffer). Each bridge shows ✅ or ⚠️ with the margin or shortfall in feet,
 plus bridge type (bascule, swing, fixed), restriction notes, and distance from the route. Hazards
 are listed below with depth and navigational notes.
 
+**Section 4 leg blocks** — each block repeats, for its own passage leg only, the bridges too low for the
+fleet and the hazards under 2 NM from their nearest route waypoint (`Logic-Flows.md` 1b, RT-F-23).
+
 **Section 7a-ii — Diesel stops near route (ActiveCaptain)**
 
-A table of marinas with diesel, sorted by distance from the route. Shows price per gallon,
-approach depth, VHF channel, phone, and notes. Up to 15 entries.
+A table of marinas with diesel, sorted by distance from the route. Shows price (with its currency
+and unit), approach depth, VHF channel, phone, and notes. The 15 closest only.
 
-**Section 7b — Transient dockage (ActiveCaptain)**
+**Transient dockage (ActiveCaptain)** — in section 7, after the diesel table (RT-F-17; it was out of
+the briefing from b1b66c7, 2026-11-26, to 2026-12-02).
 
 A list of marinas offering transient slips (excluding those already shown in the fuel table),
-with slip count, contact info, and service flags (grocery, repair, fuel).
+with slip count, contact info, and service flags (grocery, repair, fuel). The 10 closest only.
 
 ### What does NOT render (yet)
 
